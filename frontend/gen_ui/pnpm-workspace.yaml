@@ -1,0 +1,9 @@
+overrides:
+  "@page-agent/core": "file:../vendor/page-agent/packages/core"
+  "@page-agent/llms": "file:../vendor/page-agent/packages/llms"
+  "@page-agent/page-controller": "file:../vendor/page-agent/packages/page-controller"
+  "@page-agent/ui": "link:../vendor/page-agent/packages/ui"
+allowBuilds:
+  protobufjs: false
+minimumReleaseAgeExclude:
+  - "@lucide/svelte@1.95.0"

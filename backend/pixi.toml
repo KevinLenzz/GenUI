@@ -1,0 +1,18 @@
+[workspace]
+authors = ["jialu <KevinLenz@Outlook.com>"]
+channels = ["conda-forge"]
+name = "backend"
+platforms = ["linux-64"]
+version = "0.1.0"
+
+[tasks]
+start = "granian --interface asgi --host 127.0.0.1 --port 8000 src.main:app"
+
+[dependencies]
+python = ">=3.15.3,<3.16"
+fastapi = ">=0.168.3,<0.169"
+granian = ">=2.8.10,<3"
+httpx = ">=0.29.0,<0.30"
+
+[pypi-dependencies]
+scalar-fastapi = ">=1.15.0, <2"

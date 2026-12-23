@@ -1,0 +1,572 @@
+import {
+  buildUserPrompt,
+  createSpecStreamCompiler,
+  resolveElementProps,
+  type Spec,
+} from "@json-render/core";
+import { catalog, systemPrompt } from "./kanban/catalog";
+import { streamPiText } from "./pi-llm";
+import { listModels, listProviders, type ThinkingLevel } from "./pi-models";
+import {
+  sanitizeEChartsData,
+  sanitizeEChartsOption,
+  validateAdvancedChartCss,
+  validateAdvancedChartHtml,
+  validateAdvancedChartJs,
+} from "./kanban/echarts-option";
+import type { ConversationSnapshot } from "./conversation.svelte";
+
+const STORAGE_KEY = "genui.kanban";
+const MAX_GENERATION_CHARS = 120_000;
+
+export type LlmConfig = {
+  provider: string;
+  baseURL: string;
+  apiKey: string;
+  model: string;
+  thinkingLevel: ThinkingLevel;
+  proxyURL: string;
+};
+
+export type HistoryEntry = {
+  id: string;
+  at: string;
+  label: string;
+  spec: Spec | null;
+  context?: ConversationSnapshot | null;
+};
+
+export type GenerateOptions = {
+  baseSpec?: Spec | null;
+  context?: string;
+};
+
+export type GenerateResult = {
+  ok: boolean;
+  spec?: Spec;
+  error?: string;
+};
+
+function copySpec(spec: Spec | null): Spec | null {
+  return spec ? structuredClone(spec) : null;
+}
+
+type Persisted = {
+  config: LlmConfig;
+  spec: Spec | null;
+  history: HistoryEntry[];
+  prompt: string;
+  period: string;
+};
+
+const defaultConfig: LlmConfig = {
+  provider: "custom",
+  baseURL: "http://localhost:11434/v1",
+  apiKey: "",
+  model: "qwen3:8b",
+  thinkingLevel: "off",
+  proxyURL: "",
+};
+
+function load(): Partial<Persisted> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as Partial<Persisted>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function isSpec(value: unknown): value is Spec {
+  if (!value || typeof value !== "object") return false;
+  const spec = value as Spec;
+  return typeof spec.root === "string" && !!spec.elements && typeof spec.elements === "object";
+}
+
+function looksLikeTextTable(text: string): boolean {
+  const lines = text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const pipeLines = lines.filter((line) => line.includes("|") && line.split("|").length >= 3);
+  const borderLine = lines.some((line) => /^[+\-|:\s]{5,}$/.test(line) && /[-+]/.test(line));
+  return borderLine || pipeLines.length >= 2;
+}
+
+function tableCell(value: unknown): string | number {
+  if (typeof value === "number" || typeof value === "string") return value;
+  if (value === null || value === undefined) return "";
+  return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+function normalizeTable(props: Record<string, unknown>) {
+  props.title ??= null;
+  if (!Array.isArray(props.columns) && Array.isArray(props.headers)) props.columns = props.headers;
+  if (!Array.isArray(props.rows) && Array.isArray(props.data)) props.rows = props.data;
+  let columns = Array.isArray(props.columns) ? props.columns.map((column) => String(column ?? "")) : [];
+  let rows = Array.isArray(props.rows) ? props.rows : [];
+  if (!columns.length && rows[0] && typeof rows[0] === "object" && !Array.isArray(rows[0])) {
+    columns = Object.keys(rows[0]);
+  }
+  props.columns = columns;
+  props.rows = rows.map((row: unknown) => {
+    if (Array.isArray(row)) return row.map(tableCell);
+    if (row && typeof row === "object") {
+      const record = row as Record<string, unknown>;
+      const values = columns.map((column) => record[column]);
+      return (values.some((value) => value !== undefined) ? values : Object.values(record)).map(tableCell);
+    }
+    return [];
+  });
+}
+
+const BODY_TYPES = ["TextBlock", "KpiCard", "EChart", "AdvancedChart", "AdvancedTable", "Table", "FlowCanvas"];
+
+const FLOW_KIND_ALIASES: Record<string, string> = {
+  text: "TextBlock",
+  textblock: "TextBlock",
+  kpi: "KpiCard",
+  kpicard: "KpiCard",
+  chart: "EChart",
+  echart: "EChart",
+  table: "Table",
+};
+
+function dateText(value: unknown): string {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toISOString().slice(0, 10);
+  }
+  return typeof value === "string" ? value : "";
+}
+
+function normalizeEChartProps(props: Record<string, unknown>) {
+  props.title ??= null;
+  props.option ??= {};
+  props.heightPreset ??= "md";
+}
+
+function normalizeAdvancedChartProps(props: Record<string, unknown>) {
+  props.title ??= null;
+  props.html ??= "";
+  props.css ??= null;
+  props.js ??= null;
+  props.data ??= {};
+  props.heightPreset ??= "md";
+}
+
+function validateEChartPayload(option: unknown, key: string) {
+  const result = sanitizeEChartsOption(option);
+  if (!result.ok) throw new Error(`图表 ${key} 的 option 不符合安全白名单：${result.error}`);
+}
+
+function validateAdvancedPayload(
+  html: unknown,
+  css: unknown,
+  js: unknown,
+  data: unknown,
+  key: string,
+) {
+  const htmlError = validateAdvancedChartHtml(html);
+  if (htmlError) throw new Error(`高级图表 ${key} 的 ${htmlError}`);
+  const cssError = validateAdvancedChartCss(css);
+  if (cssError) throw new Error(`高级图表 ${key} 的 ${cssError}`);
+  const jsError = validateAdvancedChartJs(js);
+  if (jsError) throw new Error(`高级图表 ${key} 的 ${jsError}`);
+  const dataResult = sanitizeEChartsData(data ?? {});
+  if (!dataResult.ok) throw new Error(`高级图表 ${key} 的 data 无效：${dataResult.error}`);
+}
+
+function normalizeFlowNode(raw: unknown, index: number): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const node = raw as Record<string, unknown>;
+  const position = node.position && typeof node.position === "object" ? (node.position as Record<string, unknown>) : {};
+  const rawKind =
+    typeof node.kind === "string" ? node.kind : typeof node.type === "string" ? node.type : "";
+  const kind = FLOW_KIND_ALIASES[rawKind.toLowerCase()] ?? rawKind;
+  const next: Record<string, unknown> = { ...node, kind };
+  delete next.type;
+  delete next.position;
+  next.id ??= `node-${index + 1}`;
+  if (typeof next.x !== "number") next.x = typeof position.x === "number" ? position.x : (index % 2) * 360;
+  if (typeof next.y !== "number") next.y = typeof position.y === "number" ? position.y : Math.floor(index / 2) * 280;
+  if (kind === "TextBlock") {
+    if (typeof next.text !== "string") next.text = String(next.text ?? next.label ?? "");
+  } else if (kind === "KpiCard") {
+    next.hint ??= null;
+    if (typeof next.value === "number") next.value = String(next.value);
+    if (next.label == null) next.label = next.title ?? "";
+  } else if (kind === "EChart") {
+    next.mode = next.mode === "advanced" ? "advanced" : "option";
+    next.title ??= null;
+    next.option ??= null;
+    next.html ??= null;
+    next.css ??= null;
+    next.js ??= null;
+    next.data ??= null;
+    next.heightPreset ??= "sm";
+  } else if (kind === "Table") {
+    normalizeTable(next);
+  }
+  return next;
+}
+
+function normalizeFlowCanvas(props: Record<string, unknown>) {
+  props.heightPreset ??= "md";
+  props.nodes = Array.isArray(props.nodes) ? props.nodes.map(normalizeFlowNode) : [];
+  props.edges = Array.isArray(props.edges)
+    ? props.edges.map((edge: unknown, index: number) => {
+        if (!edge || typeof edge !== "object") return edge;
+        const item = edge as Record<string, unknown>;
+        return {
+          ...item,
+          id: item.id ?? `edge-${index + 1}`,
+          source: item.source ?? item.from,
+          target: item.target ?? item.to,
+          label: item.label ?? null,
+        };
+      })
+    : null;
+}
+
+function normalizeBoard(raw: Spec): Spec {
+  const spec = structuredClone(raw);
+  for (const element of Object.values(spec.elements)) {
+    if (!element || typeof element !== "object") continue;
+    const props = element.props ??= {};
+    element.children ??= [];
+    if (element.type === "DashboardGrid") {
+      props.columns ??= Math.min(4, element.children.length || 1);
+    } else if (element.type === "DashboardCard") {
+      props.title ??= null;
+      props.colSpan ??= 1;
+      props.rowSpan ??= 1;
+    } else if (element.type === "KpiCard") {
+      props.hint ??= null;
+      if (typeof props.value === "number") props.value = String(props.value);
+    } else if (element.type === "EChart") {
+      normalizeEChartProps(props);
+    } else if (element.type === "AdvancedChart" || element.type === "AdvancedTable") {
+      normalizeAdvancedChartProps(props);
+    } else if (element.type === "Table") {
+      normalizeTable(props);
+    } else if (element.type === "FlowCanvas") {
+      normalizeFlowCanvas(props);
+    }
+  }
+  return spec;
+}
+
+function validateBoard(spec: Spec, prompt: string) {
+  const grid = spec.elements[spec.root];
+  const cards = grid?.children;
+  if (grid?.type !== "DashboardGrid" || grid.repeat || !Array.isArray(cards) || !cards.length || new Set(cards).size !== cards.length)
+    throw new Error("模型未返回有效的卡片网格。");
+  const poem = /一句诗|一行诗/.test(prompt) && !/图表|指标|以及|同时|添加|追加/.test(prompt);
+  for (const id of cards) {
+    const card = spec.elements[id];
+    if (card?.type !== "DashboardCard" || card.repeat || !Array.isArray(card.children) || !card.children.length || new Set(card.children).size !== card.children.length)
+      throw new Error("模型返回了空卡片或不支持的布局。");
+    for (const key of card.children) {
+      const body = spec.elements[key];
+      if (!body || body.repeat || !BODY_TYPES.includes(body.type) || body.children?.length)
+        throw new Error("卡片内容不完整。");
+      if (poem && (cards.length !== 1 || card.children.length !== 1 || body.type !== "TextBlock" || card.props.title))
+        throw new Error("请仅返回一个 TextBlock 诗句控件。");
+      if (body.type === "TextBlock") {
+        const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
+        if (typeof props.text === "string" && looksLikeTextTable(props.text))
+          throw new Error("表格必须使用 Table 组件，不能用 TextBlock 输出 ASCII 或 Markdown 表格。");
+      }
+      if (body.type === "Table") {
+        const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
+        if (Array.isArray(props.rows) && props.rows.length > 200) {
+          throw new Error(
+            `表格 ${key} 有 ${props.rows.length} 行，超过 200 行静态上限；大数据量请使用 AdvancedTable，data 只放 rowCount/seed，在 js 中程序化生成并用 TanStack Table 分页。`,
+          );
+        }
+        const parsed = catalog.data.components.Table.props.safeParse(props);
+        if (!parsed.success)
+          throw new Error(`表格 ${key} 的 ${parsed.error.issues[0].path.join(".")} 无效：${parsed.error.issues[0].message}`);
+        if (parsed.data.rows.some((row) => row.length !== parsed.data.columns.length))
+          throw new Error(`表格 ${key} 的每行数据长度应与 columns 一致。`);
+      }
+      if (body.type === "EChart") {
+        const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
+        const parsed = catalog.data.components.EChart.props.safeParse(props);
+        if (!parsed.success) throw new Error(`图表 ${key} 的 ${parsed.error.issues[0].path.join(".")} 无效，请提供 option 对象。`);
+        validateEChartPayload(parsed.data.option, key);
+      }
+      if (body.type === "AdvancedChart" || body.type === "AdvancedTable") {
+        const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
+        const component = body.type === "AdvancedTable" ? catalog.data.components.AdvancedTable : catalog.data.components.AdvancedChart;
+        const parsed = component.props.safeParse(props);
+        if (!parsed.success) {
+          throw new Error(
+            `高级控件 ${key} 的 ${parsed.error.issues[0].path.join(".")} 无效，请提供原生 html/css/js 三件套。`,
+          );
+        }
+        validateAdvancedPayload(parsed.data.html, parsed.data.css, parsed.data.js, parsed.data.data, key);
+      }
+      if (body.type === "FlowCanvas") {
+        const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
+        const parsed = catalog.data.components.FlowCanvas.props.safeParse(props);
+        if (!parsed.success)
+          throw new Error(`画布 ${key} 的 ${parsed.error.issues[0].path.join(".")} 无效，请提供 nodes 节点数组，每个节点包含 id、x、y、kind 和对应控件字段。`);
+        const nodeIds = new Set<string>();
+        for (const node of parsed.data.nodes) {
+          if (nodeIds.has(node.id)) throw new Error(`画布 ${key} 的节点 id「${node.id}」重复。`);
+          nodeIds.add(node.id);
+          if (node.kind === "EChart") {
+            const label = `画布 ${key} 的图表节点 ${node.id}`;
+            if (node.mode === "advanced") validateAdvancedPayload(node.html, node.css, node.js, node.data, label);
+            else validateEChartPayload(node.option, label);
+          }
+          if (node.kind === "Table" && node.rows.some((row) => row.length !== node.columns.length)) {
+            throw new Error(`画布 ${key} 的表格节点 ${node.id} 的每行数据长度应与 columns 一致。`);
+          }
+        }
+        for (const edge of parsed.data.edges ?? []) {
+          if (!nodeIds.has(edge.source) || !nodeIds.has(edge.target))
+            throw new Error(`画布 ${key} 的连线 ${edge.id} 引用了不存在的节点。`);
+        }
+      }
+    }
+  }
+  const checked = catalog.validate(spec);
+  if (!checked.success) {
+    const issue = checked.error?.issues[0];
+    throw new Error(`控件校验失败：${issue?.path.join(".") || "看板结构"}，${issue?.message ?? "请检查字段类型"}`);
+  }
+}
+
+const saved = load();
+
+function initialConfig(): { config: LlmConfig; migrated: boolean } {
+  const config: LlmConfig = { ...defaultConfig, ...saved.config };
+  let migrated = false;
+  if (!listProviders().includes(config.provider)) {
+    config.provider = "custom";
+    if (!config.model.trim()) config.model = defaultConfig.model;
+    if (!config.baseURL.trim()) config.baseURL = defaultConfig.baseURL;
+    config.thinkingLevel = "off";
+    migrated = true;
+  }
+  if (config.provider !== "custom") {
+    const models = listModels(config.provider);
+    if (models.length > 0 && !models.includes(config.model)) {
+      config.model = models[0];
+      migrated = true;
+    }
+  }
+  return { config, migrated };
+}
+
+const bootConfig = initialConfig();
+
+class KanbanStore {
+  config = $state<LlmConfig>(bootConfig.config);
+  spec = $state.raw<Spec | null>(isSpec(saved.spec) ? saved.spec : null);
+  preview = $state.raw<Spec | null>(null);
+  history = $state.raw<HistoryEntry[]>(Array.isArray(saved.history) ? saved.history : []);
+  prompt = $state(saved.prompt ?? "");
+  period = $state(saved.period ?? "30d");
+  streaming = $state(false);
+  progress = $state({ attempt: 1, chars: 0, thinking: 0, ready: 0, total: 0 });
+  error = $state<string | null>(null);
+  configOpen = $state(false);
+
+  #abort: AbortController | null = null;
+
+  constructor() {
+    if (bootConfig.migrated) this.persist();
+  }
+
+  persist() {
+    const data: Persisted = {
+      config: this.config,
+      spec: this.spec,
+      history: this.history,
+      prompt: this.prompt,
+      period: this.period,
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  }
+
+  cancel() {
+    if (this.streaming) this.#abort?.abort();
+  }
+
+  setPeriod(period: string) {
+    this.period = period;
+    if (this.spec) {
+      this.spec = { ...this.spec, state: { ...this.spec.state, period } };
+    }
+    this.persist();
+  }
+
+  reorderChildren(key: string, childIds: string[]) {
+    if (!this.spec?.elements[key]) return;
+    this.spec = {
+      ...this.spec,
+      elements: {
+        ...this.spec.elements,
+        [key]: { ...this.spec.elements[key], children: childIds },
+      },
+    };
+    this.persist();
+  }
+
+  restore(id: string): HistoryEntry | undefined {
+    const entry = this.history.find((item) => item.id === id);
+    if (!entry) return undefined;
+    this.preview = null;
+    this.spec = copySpec(entry.spec);
+    const period = entry.spec?.state?.period;
+    if (typeof period === "string") this.setPeriod(period);
+    else this.persist();
+    return entry;
+  }
+
+  replaceSpec(spec: Spec | null) {
+    this.preview = null;
+    this.spec = copySpec(spec);
+    this.error = null;
+    this.persist();
+  }
+
+  addHistory(label: string, spec: Spec | null, context?: ConversationSnapshot | null): HistoryEntry {
+    const entry: HistoryEntry = {
+      id: crypto.randomUUID(),
+      at: new Date().toLocaleString(),
+      label: label.slice(0, 80),
+      spec: copySpec(spec),
+      context: context ? structuredClone(context) : null,
+    };
+    this.history = [entry, ...this.history].slice(0, 12);
+    this.persist();
+    return entry;
+  }
+
+  async generate(task: string, options: GenerateOptions = {}): Promise<GenerateResult> {
+    if (this.streaming) return { ok: false, error: "正在生成中，请稍候。" };
+    this.prompt = task;
+    const prompt = task.trim();
+    if (!prompt) {
+      this.error = "先写下生成需求。";
+      return { ok: false, error: this.error };
+    }
+    if (!this.config.model.trim() || (this.config.provider === "custom" && !this.config.baseURL.trim())) {
+      this.error = "先选择供应商和模型。";
+      this.configOpen = true;
+      return { ok: false, error: this.error };
+    }
+
+    this.#abort?.abort();
+    const controller = new AbortController();
+    this.#abort = controller;
+    this.streaming = true;
+    this.error = null;
+
+    const previous = this.spec;
+    const base = options.baseSpec ?? null;
+    const context = options.context?.trim();
+    const withContext = (text: string) =>
+      context ? `对话上下文（仅用于理解指代，不要重复历史输出）：\n${context}\n\n当前请求：${text}` : text;
+    if (!base) this.spec = null;
+    this.preview = null;
+    let feedback = "";
+    let overflowed = false;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        this.progress = { attempt: attempt + 1, chars: 0, thinking: 0, ready: 0, total: 0 };
+        const compiler = createSpecStreamCompiler<Spec>(structuredClone(base ?? {}));
+        let output = "";
+        await streamPiText(
+          this.config, systemPrompt,
+          buildUserPrompt({ prompt: withContext(prompt + feedback), currentSpec: base }),
+          (chunk) => {
+            output += chunk;
+            this.progress.chars += chunk.length;
+            if (output.length > MAX_GENERATION_CHARS) {
+              overflowed = true;
+              controller.abort();
+              throw new Error(
+                "模型输出过长（超过 120000 字符），已中止生成。大数据量请只生成程序化代码（如 rowCount/seed），不要展开数据行。",
+              );
+            }
+            const { result, newPatches } = compiler.push(chunk);
+            if (!newPatches.length || !isSpec(result)) return;
+            const grid = result.elements[result.root];
+            if (grid?.type !== "DashboardGrid" || !Array.isArray(grid.children)) return;
+            this.progress.total = base ? 0 : grid.children.length;
+            this.progress.ready = 0;
+            const preview = normalizeBoard(result);
+            const elements: Spec["elements"] = {};
+            const ready: string[] = [];
+            for (const id of grid.children) {
+              const card = preview.elements[id];
+              if (!Array.isArray(card?.children) || !card.children.every(key => preview.elements[key])) continue;
+              const group = Object.fromEntries([id, ...card.children].map(key => [key, preview.elements[key]]));
+              const root = { ...preview.elements[result.root], children: [id] };
+              try {
+                validateBoard({ ...preview, elements: { ...group, [result.root]: root } }, prompt);
+              } catch { continue; }
+              ready.push(id);
+              Object.assign(elements, group);
+            }
+            this.progress.ready = ready.length;
+            if (!ready.length || new Set(ready).size !== ready.length) return;
+            elements[result.root] = { ...preview.elements[result.root], children: ready };
+            preview.elements = elements;
+            this.preview = preview;
+          }, controller.signal,
+          (thinking) => {
+            this.progress.thinking += thinking.length;
+          },
+        );
+        let raw = compiler.getResult();
+        let finalSpec: Spec;
+        try {
+          if (!compiler.getPatches().length) {
+            const json = output.trim().replace(/^```(?:json|jsonl)?\s*|\s*```$/gi, "");
+            const value: unknown = JSON.parse(json);
+            if (isSpec(value)) raw = value;
+            else if (Array.isArray(value)) {
+              for (const patch of value) compiler.push(JSON.stringify(patch) + "\n");
+              raw = compiler.getResult();
+              if (!compiler.getPatches().length) throw new Error("没有可用的补丁。");
+            } else throw new Error("模型未返回有效的 JSONL 补丁。");
+          }
+          if (!isSpec(raw)) throw new Error("看板缺少 root 或 elements。");
+          finalSpec = normalizeBoard(raw);
+          validateBoard(finalSpec, prompt);
+        } catch (error) {
+          if (attempt) throw error;
+          feedback = `\n上次输出无效：${String(error)}。请从原始输入重新输出完整的修正补丁。上次结果：${JSON.stringify(raw).slice(0, 4000)}`;
+          this.preview = null;
+          continue;
+        }
+        finalSpec.state = { ...finalSpec.state, period: this.period };
+        this.spec = finalSpec;
+        this.persist();
+        return { ok: true, spec: finalSpec };
+      }
+      return { ok: false, error: "生成失败" };
+    } catch (error) {
+      this.spec = previous;
+      if (overflowed) {
+        this.error = "模型输出过长，已中止生成。大数据量请只生成程序化代码（如 rowCount/seed），不要展开数据行。";
+        return { ok: false, error: this.error };
+      }
+      if (controller.signal.aborted) return { ok: false, error: "已取消生成。" };
+      this.error = error instanceof Error ? error.message : "生成失败";
+      return { ok: false, error: this.error };
+    } finally {
+      this.preview = null;
+      if (this.#abort === controller) this.streaming = false;
+    }
+  }
+}
+
+export const kanban = new KanbanStore();

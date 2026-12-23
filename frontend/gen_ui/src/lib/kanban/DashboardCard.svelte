@@ -1,0 +1,38 @@
+<script lang="ts">
+  import type { BaseComponentProps } from "@json-render/svelte";
+  import { Card } from "$lib/components/ui/card";
+  import { dragHandle } from "svelte-dnd-action";
+  import { colSpanClasses, colSpanOf, rowSpanClasses, rowSpanOf } from "./layout";
+
+  type CardProps = {
+    title: string | null;
+    colSpan: 1 | 2 | 3 | "full" | null;
+    rowSpan: 1 | 2 | null;
+  };
+
+  let { props, children }: BaseComponentProps<CardProps> = $props();
+
+  const spanClass = $derived(colSpanClasses[colSpanOf(props.colSpan)]);
+  const rowClass = $derived(rowSpanClasses[rowSpanOf(props.rowSpan)]);
+</script>
+
+<div class="group relative flex min-w-0 flex-col overflow-hidden {spanClass} {rowClass}">
+  <Card
+    class="h-full gap-3.5 rounded-2xl border border-border px-5 shadow-[0_3px_12px_color-mix(in_srgb,var(--foreground)_4%,transparent)] ring-0 [--card-spacing:--spacing(5)]"
+  >
+    {#if props.title}
+      <h2 class="pr-7 text-base font-semibold text-card-foreground">{props.title}</h2>
+    {/if}
+    {@render children?.()}
+  </Card>
+  <div
+    role="button"
+    tabindex="0"
+    class="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 touch-none items-center justify-center rounded-md border border-border/70 bg-card/90 text-muted-foreground/70 opacity-0 shadow-sm backdrop-blur-sm transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 group-hover:pointer-events-auto group-hover:opacity-100 pointer-events-none"
+    aria-label="拖拽排序 {props.title ?? ''}"
+    title="拖拽排序"
+    use:dragHandle
+  >
+    <span aria-hidden="true" class="text-base leading-none">⠿</span>
+  </div>
+</div>

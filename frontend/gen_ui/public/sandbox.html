@@ -1,0 +1,520 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none';"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Chart Sandbox</title>
+    <link rel="stylesheet" href="/vendor/basecoat.cdn.min.css" />
+    <script src="/vendor/tailwindcss-browser.js"></script>
+    <style type="text/tailwindcss">
+      @theme inline {
+        --color-background: var(--background);
+        --color-foreground: var(--foreground);
+        --color-card: var(--card);
+        --color-card-foreground: var(--card-foreground);
+        --color-popover: var(--popover);
+        --color-popover-foreground: var(--popover-foreground);
+        --color-primary: var(--primary);
+        --color-primary-foreground: var(--primary-foreground);
+        --color-secondary: var(--secondary);
+        --color-secondary-foreground: var(--secondary-foreground);
+        --color-muted: var(--muted);
+        --color-muted-foreground: var(--muted-foreground);
+        --color-accent: var(--accent);
+        --color-accent-foreground: var(--accent-foreground);
+        --color-destructive: var(--destructive);
+        --color-destructive-foreground: var(--destructive-foreground);
+        --color-border: var(--border);
+        --color-input: var(--input);
+        --color-ring: var(--ring);
+        --color-chart-1: var(--chart-1);
+        --color-chart-2: var(--chart-2);
+        --color-chart-3: var(--chart-3);
+        --color-chart-4: var(--chart-4);
+        --color-chart-5: var(--chart-5);
+        --color-sidebar: var(--sidebar);
+        --color-sidebar-foreground: var(--sidebar-foreground);
+        --color-sidebar-primary: var(--sidebar-primary);
+        --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+        --color-sidebar-accent: var(--sidebar-accent);
+        --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+        --color-sidebar-border: var(--sidebar-border);
+        --color-sidebar-ring: var(--sidebar-ring);
+      }
+      @layer base {
+        *,
+        ::before,
+        ::after {
+          border-color: var(--border);
+        }
+      }
+    </style>
+    <style>
+      html,
+      body,
+      #root {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        background: transparent;
+      }
+      html {
+        color-scheme: light;
+        font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+      }
+      body {
+        color: var(--foreground, #37352f);
+        font-family: inherit;
+      }
+      * {
+        box-sizing: border-box;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script src="/vendor/echarts.min.js"></script>
+    <script src="/vendor/tanstack-table.min.js"></script>
+    <script src="/vendor/basecoat-all.min.js"></script>
+    <script>
+      (function () {
+        var SANDBOX_DOC_ID = window.crypto && typeof window.crypto.randomUUID === "function"
+          ? window.crypto.randomUUID()
+          : Date.now() + "-" + Math.random().toString(36).slice(2);
+        var root = document.getElementById("root");
+        var chart = null;
+        var charts = [];
+        var cleanup = null;
+        var currentStyle = null;
+        var currentChannel = null;
+        var currentId = null;
+        var currentShared = {};
+        var sharedListeners = [];
+        var DEFAULT_PALETTE = ["#337ea9", "#448361", "#d9730d", "#9065b0", "#0f7b6c"];
+        var currentTheme = { id: "default", vars: {} };
+
+        if (!window.echarts) {
+          window.parent.postMessage({ type: "render-error", message: "ECharts 未加载" }, "*");
+          return;
+        }
+
+        function themeVar(name, fallback) {
+          var value = currentTheme && currentTheme.vars ? currentTheme.vars[name] : "";
+          return value ? String(value) : fallback;
+        }
+
+        function currentPalette() {
+          var base = [];
+          for (var i = 1; i <= 5; i++) {
+            var value = themeVar("--chart-" + i, "");
+            if (value) base.push(value);
+          }
+          if (!base.length) base = DEFAULT_PALETTE.slice();
+          var palette = base.slice();
+          while (palette.length < 9) palette.push(base[palette.length % base.length]);
+          return palette;
+        }
+
+        function buildChartTheme() {
+          var palette = currentPalette();
+          var fg = themeVar("--foreground", "#37352f");
+          var card = themeVar("--card", "#ffffff");
+          var cardFg = themeVar("--card-foreground", fg);
+          var muted = themeVar("--muted-foreground", "#787774");
+          var border = themeVar("--border", "#e6e4e0");
+          var mutedBg = themeVar("--muted", "#f1f0ed");
+          return {
+            color: palette,
+            backgroundColor: "transparent",
+            textStyle: { color: fg, fontFamily: 'system-ui, "Segoe UI", Roboto, sans-serif' },
+            title: { textStyle: { color: cardFg, fontSize: 14, fontWeight: 600 } },
+            legend: { textStyle: { color: fg } },
+            tooltip: {
+              renderMode: "richText",
+              backgroundColor: card,
+              borderColor: border,
+              textStyle: { color: cardFg },
+            },
+            categoryAxis: {
+              axisLine: { lineStyle: { color: border } },
+              axisTick: { lineStyle: { color: border } },
+              axisLabel: { color: muted },
+              splitLine: { lineStyle: { color: border } },
+              splitArea: { areaStyle: { color: [mutedBg, "transparent"] } },
+            },
+            valueAxis: {
+              axisLine: { lineStyle: { color: border } },
+              axisTick: { lineStyle: { color: border } },
+              axisLabel: { color: muted },
+              splitLine: { lineStyle: { color: border } },
+              splitArea: { areaStyle: { color: [mutedBg, "transparent"] } },
+            },
+            timeAxis: {
+              axisLine: { lineStyle: { color: border } },
+              axisLabel: { color: muted },
+              splitLine: { lineStyle: { color: border } },
+            },
+            logAxis: {
+              axisLine: { lineStyle: { color: border } },
+              axisLabel: { color: muted },
+              splitLine: { lineStyle: { color: border } },
+            },
+          };
+        }
+
+        function applyTheme(theme) {
+          if (!theme || typeof theme !== "object") return;
+          var vars = theme.vars && typeof theme.vars === "object" ? theme.vars : {};
+          currentTheme = { id: String(theme.id || "default"), vars: vars };
+          var rootStyle = document.documentElement.style;
+          Object.keys(vars).forEach(function (name) {
+            if (name.indexOf("--") === 0) rootStyle.setProperty(name, String(vars[name]));
+          });
+          rootStyle.setProperty("--font-sans", 'system-ui, "Segoe UI", Roboto, sans-serif');
+          document.documentElement.classList.remove("dark");
+          document.documentElement.dataset.genuiTheme = currentTheme.id;
+          if (window.echarts) window.echarts.registerTheme("genui", buildChartTheme());
+        }
+
+        function initBasecoat() {
+          try {
+            if (window.basecoat && typeof window.basecoat.initAll === "function") {
+              window.basecoat.initAll();
+            }
+          } catch (error) {
+            console.warn("[chart-sandbox] basecoat init failed", error);
+          }
+        }
+
+        var LEGACY_COLOR_MAP = {
+          "#37352f": "var(--foreground)",
+          "#787774": "var(--muted-foreground)",
+          "#e6e4e0": "var(--border)",
+          "#f7f6f3": "var(--background)",
+          "#f1f0ed": "var(--muted)",
+          "#ffffff": "var(--card)",
+          "#fff": "var(--card)",
+          "#2f3437": "var(--primary)",
+          "#d44c47": "var(--destructive)",
+          "#337ea9": "var(--chart-1)",
+          "#448361": "var(--chart-2)",
+          "#d9730d": "var(--chart-3)",
+          "#9065b0": "var(--chart-4)",
+          "#0f7b6c": "var(--chart-5)"
+        };
+
+        function legacyThemeCss(css) {
+          return String(css || "").replace(/#(?:37352f|787774|e6e4e0|f7f6f3|f1f0ed|ffffff|fff|2f3437|d44c47|337ea9|448361|d9730d|9065b0|0f7b6c)\b/gi, function (match) {
+            return LEGACY_COLOR_MAP[match.toLowerCase()] || match;
+          });
+        }
+
+        function applyPaletteToCharts() {
+          var palette = currentPalette();
+          var instances = collectCharts().concat(charts);
+          for (var i = 0; i < instances.length; i++) {
+            if (instances.indexOf(instances[i]) !== i) continue;
+            try {
+              var instance = instances[i];
+              if (!instance) continue;
+              if (typeof instance.isDisposed === "function" && instance.isDisposed()) continue;
+              if (typeof instance.setOption === "function") instance.setOption({ color: palette }, false, false);
+            } catch (error) {
+              console.warn("[chart-sandbox] theme palette apply failed", error);
+            }
+          }
+        }
+
+        applyTheme({ id: "default", vars: {} });
+
+        function reply(message) {
+          window.parent.postMessage(message, "*");
+        }
+
+        function cloneJson(value) {
+          if (value === undefined) return undefined;
+          try {
+            var serialized = JSON.stringify(value);
+            return serialized === undefined ? undefined : JSON.parse(serialized);
+          } catch (error) {
+            return undefined;
+          }
+        }
+
+        var BLOCKED_SHARED_KEYS = ["__proto__", "constructor", "prototype"];
+
+        function parseSharedPath(path) {
+          if (typeof path !== "string" || !path || path.length > 120) return null;
+          var segments = path.charAt(0) === "/"
+            ? path.slice(1).split("/").map(function (segment) {
+                return segment.replace(/~1/g, "/").replace(/~0/g, "~");
+              })
+            : [path];
+          for (var i = 0; i < segments.length; i++) {
+            if (!segments[i] || BLOCKED_SHARED_KEYS.indexOf(segments[i]) !== -1) return null;
+          }
+          return segments;
+        }
+
+        function resolveSharedPath(path) {
+          var segments = parseSharedPath(path);
+          if (!segments) return undefined;
+          var current = currentShared;
+          for (var i = 0; i < segments.length; i++) {
+            var segment = segments[i];
+            if (Array.isArray(current)) {
+              var index = Number(segment);
+              if (!Number.isInteger(index) || index < 0 || index >= current.length) return undefined;
+              current = current[index];
+              continue;
+            }
+            if (current && typeof current === "object" && Object.prototype.hasOwnProperty.call(current, segment)) {
+              current = current[segment];
+              continue;
+            }
+            return undefined;
+          }
+          return current;
+        }
+
+        function setLocalSharedPath(base, path, value, strict) {
+          var segments = parseSharedPath(path);
+          if (!segments) throw new Error("共享数据 key 必须是非空字符串且不能包含危险字段");
+          var next = cloneJson(base);
+          if (!next || typeof next !== "object" || Array.isArray(next)) next = {};
+          var current = next;
+          for (var i = 0; i < segments.length - 1; i++) {
+            var segment = segments[i];
+            if (current[segment] && typeof current[segment] === "object" && !Array.isArray(current[segment])) {
+              current = current[segment];
+            } else {
+              if (strict && current[segment] !== undefined) throw new Error("共享数据路径中间节点必须是对象");
+              current[segment] = {};
+              current = current[segment];
+            }
+          }
+          current[segments[segments.length - 1]] = value;
+          return next;
+        }
+
+        function sendSharedMessage(type, payload) {
+          if (!currentChannel || !currentId) return;
+          window.parent.postMessage({
+            type: type,
+            channel: currentChannel,
+            id: currentId,
+            ...payload
+          }, "*");
+        }
+
+        var sharedApi = {
+          getShared: function (key) {
+            if (key === undefined || key === null || key === "") return cloneJson(currentShared);
+            return cloneJson(resolveSharedPath(key));
+          },
+          setShared: function (key, value) {
+            if (value === undefined) throw new Error("setShared 值必须是合法 JSON 数据");
+            var cloned = cloneJson(value);
+            if (cloned === undefined) throw new Error("setShared 值必须是合法 JSON 数据");
+            currentShared = setLocalSharedPath(currentShared, key, cloned, false);
+            sendSharedMessage("shared-set", { key: key, value: cloned });
+          },
+          patchShared: function (patch) {
+            if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+              throw new Error("patchShared 需要对象");
+            }
+            var cloned = cloneJson(patch);
+            if (!cloned || typeof cloned !== "object" || Array.isArray(cloned)) {
+              throw new Error("patchShared 需要合法 JSON 对象");
+            }
+            var next = currentShared;
+            Object.keys(cloned).forEach(function (key) {
+              next = setLocalSharedPath(next, key, cloned[key], false);
+            });
+            currentShared = next;
+            sendSharedMessage("shared-patch", { patch: cloned });
+          },
+          onSharedChange: function (listener) {
+            if (typeof listener !== "function") throw new Error("onSharedChange 需要函数");
+            sharedListeners.push(listener);
+            return function () {
+              sharedListeners = sharedListeners.filter(function (item) {
+                return item !== listener;
+              });
+            };
+          }
+        };
+
+        function collectCharts() {
+          var found = [];
+          if (!window.echarts || !document) return found;
+          var nodes = [root].concat(Array.prototype.slice.call(document.querySelectorAll("[_echarts_instance_]")));
+          for (var i = 0; i < nodes.length; i++) {
+            try {
+              var instance = window.echarts.getInstanceByDom(nodes[i]);
+              if (instance && found.indexOf(instance) === -1) found.push(instance);
+            } catch (error) {
+              console.warn("[chart-sandbox] collect failed", error);
+            }
+          }
+          return found;
+        }
+
+        function disposeInstance(instance) {
+          try {
+            if (!instance) return;
+            if (typeof instance.isDisposed === "function" && instance.isDisposed()) return;
+            if (typeof instance.dispose === "function") instance.dispose();
+          } catch (error) {
+            console.warn("[chart-sandbox] dispose failed", error);
+          }
+        }
+
+        function disposeCurrent() {
+          if (cleanup) {
+            try {
+              cleanup();
+            } catch (error) {
+              console.warn("[chart-sandbox] cleanup failed", error);
+            }
+            cleanup = null;
+          }
+          var instances = collectCharts().concat(charts);
+          for (var i = 0; i < instances.length; i++) {
+            if (instances.indexOf(instances[i]) !== i) continue;
+            disposeInstance(instances[i]);
+          }
+          if (currentStyle && currentStyle.parentNode) {
+            currentStyle.parentNode.removeChild(currentStyle);
+          }
+          currentStyle = null;
+          chart = null;
+          charts = [];
+          if (root) root.innerHTML = "";
+        }
+
+        function handleRender(message) {
+          if (message.theme) applyTheme(message.theme);
+          currentChannel = message.channel || null;
+          currentId = message.id || null;
+          currentShared = message.shared && typeof message.shared === "object" ? message.shared : {};
+          sharedListeners = [];
+          disposeCurrent();
+          if (message.mode === "option") {
+            chart = window.echarts.init(root, "genui", { renderer: "canvas" });
+            charts = [chart];
+            var option = message.option && typeof message.option === "object" ? { ...message.option } : {};
+            if (message.title && !option.title) option.title = { text: message.title };
+            chart.setOption(option, true);
+            if (typeof chart.resize === "function") chart.resize();
+            reply({ type: "rendered", channel: currentChannel, id: currentId });
+            return;
+          }
+          if (message.mode === "advanced") {
+            var html = typeof message.html === "string" ? message.html : "";
+            if (!html.trim()) {
+              throw new Error("高级图表缺少 html");
+            }
+            var css = typeof message.css === "string" ? message.css : "";
+            var js = typeof message.js === "string" ? message.js : "";
+            if (css) {
+              currentStyle = document.createElement("style");
+              currentStyle.setAttribute("data-genui-style", "true");
+              currentStyle.textContent = legacyThemeCss(css);
+              document.head.appendChild(currentStyle);
+            }
+            root.innerHTML = html;
+            initBasecoat();
+            var result = null;
+            if (js.trim()) {
+              var factory = new Function(
+                "echarts",
+                "el",
+                "data",
+                "api",
+                "TanStackTable",
+                '"use strict";\n' + js
+              );
+              result = factory(
+                window.echarts,
+                root,
+                message.data && typeof message.data === "object" ? message.data : {},
+                sharedApi,
+                window.TanStackTable || {}
+              );
+            }
+            if (typeof result === "function") {
+              cleanup = result;
+            } else if (result && typeof result === "object" && typeof result.cleanup === "function") {
+              cleanup = result.cleanup;
+            }
+            charts = collectCharts();
+            if (result && typeof result.dispose === "function" && charts.indexOf(result) === -1) {
+              charts.unshift(result);
+            }
+            chart = charts[0] || null;
+            initBasecoat();
+            applyPaletteToCharts();
+            reply({ type: "rendered", channel: currentChannel, id: currentId });
+            return;
+          }
+          throw new Error("未知的渲染模式");
+        }
+
+        window.addEventListener("message", function (event) {
+          if (event.source !== window.parent) return;
+          var message = event.data;
+          if (!message || typeof message !== "object") return;
+          if (message.type === "ping") {
+            reply({ type: "sandbox-ready", docId: SANDBOX_DOC_ID });
+            return;
+          }
+          if (message.type === "shared-update") {
+            currentShared = message.shared && typeof message.shared === "object" ? message.shared : {};
+            var listeners = sharedListeners.slice();
+            for (var i = 0; i < listeners.length; i++) {
+              try {
+                listeners[i](cloneJson(currentShared));
+              } catch (error) {
+                console.warn("[chart-sandbox] shared listener failed", error);
+              }
+            }
+            return;
+          }
+          if (message.type !== "render") return;
+          currentChannel = message.channel || null;
+          currentId = message.id || null;
+          try {
+            handleRender(message);
+          } catch (error) {
+            var text = error instanceof Error ? error.message : String(error);
+            reply({ type: "render-error", channel: currentChannel, id: currentId, message: text });
+          }
+        });
+
+        if (typeof ResizeObserver !== "undefined") {
+          new ResizeObserver(function () {
+            try {
+              var resizable = collectCharts().concat(charts);
+              for (var i = 0; i < resizable.length; i++) {
+                if (resizable.indexOf(resizable[i]) !== i) continue;
+                var instance = resizable[i];
+                if (instance && typeof instance.resize === "function") instance.resize();
+              }
+            } catch (error) {
+              console.warn("[chart-sandbox] resize failed", error);
+            }
+          }).observe(root);
+        }
+
+        reply({ type: "sandbox-ready", docId: SANDBOX_DOC_ID });
+      })();
+    </script>
+  </body>
+</html>

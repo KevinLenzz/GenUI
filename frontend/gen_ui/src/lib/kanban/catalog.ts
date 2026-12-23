@@ -1,0 +1,223 @@
+import { defineCatalog } from "@json-render/core";
+import { schema } from "@json-render/svelte/schema";
+import { z } from "zod";
+
+const layoutRules = [
+  "根节点必须是 DashboardGrid。",
+  "只生成用户要求的内容。网格只包含 DashboardCard，卡片只包含内容组件。单个控件只用一张卡，columns 为 1。不要额外添加指标、标题、解释或图表。",
+  "诗句和纯文字用 TextBlock。要求一句诗时只写一句诗，卡片 title 为 null。",
+  '直接把数据写进 props，不使用 repeat 或动态表达式。用户允许任意数据时自行生成合理示例，标注为示例数据。',
+  '默认图表使用 EChart：props.option 是纯 JSON ECharts option。series 类型仅允许 line/bar/pie/scatter/effectScatter/radar/tree/treemap/sunburst/boxplot/candlestick/heatmap/graph/chord/lines/parallel/sankey/funnel/gauge/pictorialBar/themeRiver。不要输出视觉样式字段（color/itemStyle/lineStyle/areaStyle/textStyle/backgroundColor 等），不要函数、HTML、外部 URL、renderItem、custom、geo、graphic；配色和风格由主题统一注入。option 中可用 {"$shared":"/key"} 引用共享数据；配色由当前配色方案（tweakcn 调色板 --chart-1..5）统一注入。',
+  '高级模式使用 AdvancedChart：页面内 agent 不生成 Svelte/Vue/React 代码或模板语法（Svelte 模板需要编译，浏览器不能直接运行），只直出浏览器原生三件套 html、css、js。props.html 是卡片内原生 HTML 片段（不要 script/iframe/内联事件），props.css 是原生 CSS，props.js 是原生浏览器 JS 函数体（无需 import/export，在 HTML/CSS 挂载后执行，可用 echarts、el、data、api 和 iframe 内 document/window，沙箱默认已加载 Basecoat UI（basecoat.cdn.min.css + basecoat-all.min.js）和 Tailwind 浏览器 Play CDN（@tailwindcss/browser v4）：props.html 默认使用 Basecoat 1.x 语义组件类（如 button.btn 配 data-variant/data-size、input.input、label.label、div.card、span.badge、div.alert、table.table、div.dropdown-menu 等）和 Tailwind 工具类；配色只使用语义 token 类（bg-background/text-foreground/bg-card/text-card-foreground/bg-primary/text-primary-foreground/bg-secondary/text-secondary-foreground/bg-muted/text-muted-foreground/bg-accent/text-accent-foreground/bg-destructive/text-destructive/border-border/border-input/ring-ring 等）或 CSS 变量 var(--primary)、var(--chart-1..5)、var(--border)、var(--muted-foreground) 等，禁止写死 hex/rgb 颜色。ECharts 高级代码用 echarts.init(el, "genui", ...) 或读取 --chart-1..5；TanStack Table 用 Basecoat .table/.btn/.input 加语义 Tailwind 类；切换配色方案时页面 UI、Basecoat 直出 UI、ECharts 和 TanStack Table 会同步更新。data 是每个卡片的 JSON 数据。传入的 echarts 是完整 ECharts 实例，支持所有图表与组件直出（custom/renderItem 甘特图、map、chord、gauge、funnel、heatmap、sankey、graph、candlestick、boxplot、radar、scatter、pie、bar、line、tree、treemap、sunburst、themeRiver、pictorialBar、parallel、lines、effectScatter 等一个不落）以及任意卡片内原生交互。api 提供 getShared(key)、setShared(key,value)、patchShared(patch)、onSharedChange(fn) 读写跨卡片共享数据；共享数据更新会自动同步到所有卡片（EChart option 的 $shared 引用和高级卡片监听器）。js 禁止 fetch/网络请求、eval/new Function、import、localStorage/sessionStorage/cookie、parent/top 访问；只能修改卡片 iframe 内 el 和共享数据，不能控制卡片外的宿主控件。传入的 TanStackTable 是 @tanstack/table-core v8 完整核心 API（createTable、getCoreRowModel、getSortedRowModel、getFilteredRowModel、getPaginationRowModel、getGroupedRowModel、getExpandedRowModel、createColumnHelper、filterFns、sortingFns 等，不是 React/Svelte 适配器，没有 flexRender），可与原生 HTML/CSS/JS 一起使用。',
+  '交互表格（排序、筛选、分页、分组、展开、行选择等）或需要 TanStack Table 的表格使用 AdvancedTable（AdvancedChart 也可用）：直出原生 html/css/js。js 中用传入的 TanStackTable（@tanstack/table-core v8 原生核心 API，如 createTable、getCoreRowModel、getSortedRowModel、getFilteredRowModel、getPaginationRowModel、getGroupedRowModel、getExpandedRowModel、createColumnHelper、filterFns、sortingFns；不要用 React/Svelte 适配器，也没有 flexRender）构建模型并用原生 DOM 渲染。控制状态：onStateChange 中用 updater 更新 state 并调用 table.setOptions((prev) => ({ ...prev, state })) 后重绘；初始 state 可先建表后赋值为 { ...table.initialState } 再 setOptions。表格外观默认使用 Basecoat .table/.input/.btn 和 Tailwind 语义颜色类，不写死颜色，配色随当前配色方案同步。简单静态表格仍用 Table。',
+  '简单的静态表格、线框表格、数据清单使用 Table 组件，columns 是列名数组，rows 是每行与 columns 等长的二维数组，单元格用字符串或数字，如 columns:["项目","数量"],rows:[["A",42],["B",17]]。需要 TanStack Table 或排序、筛选、分页、分组、行选择等交互时使用 AdvancedTable 直出 html/css/js。禁止用 TextBlock、ASCII 字符画、加号、竖线或 Markdown 表格输出表格。',
+  '大数据表格（数百/数千/10000 行、随机数据、分页大数据）绝对不能把全部行写进任何 JSON 字段（Table.rows、AdvancedTable.data、FlowCanvas 等），也不要在 js 里写巨大的数组字面量，否则模型输出会卡死或超时。必须用 AdvancedTable，data 只放 {"rowCount":10000,"seed":42} 这类生成参数，在 js 中用确定性伪随机循环生成全部行（例如 let s = data.seed >>> 0; const rand = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; const rows = Array.from({ length: data.rowCount }, (_, i) => ({ id: i + 1, name: "项目" + (i + 1), amount: Math.round(rand() * 10000) }));），再交给 TanStackTable.createTable 用 getPaginationRowModel 分页（每页 10-20 行）或虚拟滚动只渲染当前页，显示总行数和“随机示例数据”标注。生成 10000 行只需在浏览器 JS 循环里毫秒级完成，响应 JSON 必须保持很小；表格外观使用 Basecoat .table/.btn/.input 和 Tailwind 语义颜色类，禁止写死颜色。',
+  '无限画布、节点画布必须使用 FlowCanvas 组件，放在 colSpan 为 "full"、rowSpan 为 2 的 DashboardCard 中。画布里的控件写在 nodes 数组里，每个节点包含唯一 id、x、y、kind 和对应控件字段；kind 只能是 TextBlock、KpiCard、EChart 或 Table，不要嵌套 DashboardCard 或 DashboardGrid。EChart 节点用 mode:"option"+option 或 mode:"advanced"+html+css+js+data。需要连线时提供 edges:[{id,source,target,label}]。卡片之间可通过共享数据同步：高级代码使用 api.setShared/patchShared 更新数据，其他高级卡片用 api.onSharedChange 监听，默认 EChart option 使用 {"$shared":"/key"} 占位自动刷新；但不得操作卡片外的宿主控件。',
+  '往已有无限画布里生成或修改控件时，基于当前 Spec 只输出增量补丁，不要重建整块看板。追加节点示例：{"op":"add","path":"/elements/<画布元素ID>/props/nodes/-","value":{"id":"n9","x":640,"y":0,"kind":"TextBlock","text":"新增说明"}}；新节点的 x、y 要避开已有节点。',
+  "不要输出 className、style 或任何未列出的属性。",
+  "图表固定放入 DashboardCard 内部，整体看板网格、卡片内边距/外边距、拖拽把手和卡片样式由系统保留，AI 生成的图表代码不能修改卡片外任何控件。",
+];
+
+const staticTableRows = z
+  .array(z.array(z.union([z.string(), z.number()])))
+  .min(1)
+  .max(200, "静态表格最多 200 行；大数据量请使用 AdvancedTable 在 js 中程序化生成并用 TanStack Table 分页");
+
+const flowNodeSchema = z.discriminatedUnion("kind", [
+  z.object({
+    id: z.string().min(1),
+    x: z.number(),
+    y: z.number(),
+    kind: z.literal("TextBlock"),
+    text: z.string().trim().min(1),
+  }),
+  z.object({
+    id: z.string().min(1),
+    x: z.number(),
+    y: z.number(),
+    kind: z.literal("KpiCard"),
+    label: z.string(),
+    value: z.union([z.string(), z.number()]),
+    hint: z.string().nullable(),
+  }),
+  z.object({
+    id: z.string().min(1),
+    x: z.number(),
+    y: z.number(),
+    kind: z.literal("EChart"),
+    mode: z.enum(["option", "advanced"]).nullable(),
+    title: z.string().nullable(),
+    option: z.record(z.string(), z.unknown()).nullable(),
+    html: z.string().max(30000).nullable(),
+    css: z.string().max(20000).nullable(),
+    js: z.string().max(30000).nullable(),
+    data: z.record(z.string(), z.unknown()).nullable(),
+    heightPreset: z.enum(["sm", "md", "lg"]).nullable(),
+  }),
+  z.object({
+    id: z.string().min(1),
+    x: z.number(),
+    y: z.number(),
+    kind: z.literal("Table"),
+    title: z.string().nullable(),
+    columns: z.array(z.string()).min(1),
+    rows: staticTableRows,
+  }),
+]);
+
+const flowEdgeSchema = z.object({
+  id: z.string().min(1),
+  source: z.string().min(1),
+  target: z.string().min(1),
+  label: z.string().nullable().optional(),
+});
+
+const advancedContentProps = z.object({
+  title: z.string().nullable(),
+  html: z.string().min(1).max(30000),
+  css: z.string().max(20000).nullable(),
+  js: z.string().max(30000).nullable(),
+  data: z.record(z.string(), z.unknown()).nullable(),
+  heightPreset: z.enum(["sm", "md", "lg"]).nullable(),
+});
+
+export const catalog = defineCatalog(schema, {
+  components: {
+    DashboardGrid: {
+      props: z.object({
+        columns: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).nullable(),
+      }),
+      slots: ["default"],
+      description: "看板网格。外层使用容器查询，按 columns 切换 1 到 4 列，并启用 dense 自动补位。",
+    },
+    DashboardCard: {
+      props: z.object({
+        title: z.string().nullable(),
+        colSpan: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal("full")]).nullable(),
+        rowSpan: z.union([z.literal(1), z.literal(2)]).nullable(),
+      }),
+      slots: ["default"],
+      description: "可拖拽的看板卡片。colSpan 为 1、2、3 或 full，rowSpan 为 1 或 2。",
+    },
+    TextBlock: {
+      props: z.object({ text: z.string().trim().min(1) }),
+      description: "纯文本或诗句",
+    },
+    KpiCard: {
+      props: z.object({
+        label: z.string(),
+        value: z.string(),
+        hint: z.string().nullable(),
+      }),
+      description: "单个 KPI 指标，放在 colSpan 为 1 的 DashboardCard 里。",
+    },
+    EChart: {
+      props: z.object({
+        title: z.string().nullable(),
+        option: z.record(z.string(), z.unknown()),
+        heightPreset: z.enum(["sm", "md", "lg"]).nullable(),
+      }),
+      description:
+        "默认安全图表：props.option 是纯 JSON ECharts option，经字段白名单和风格固定校验，在独立 iframe 沙箱内用 GenUI 主题渲染；可用 {\"$shared\":\"/key\"} 引用跨卡片共享数据并自动同步。禁止函数、HTML、外链资源、renderItem、custom、geo、graphic；需要这些能力用 AdvancedChart。",
+    },
+    AdvancedChart: {
+      props: advancedContentProps,
+      description:
+        "高级模式：独立 iframe 沙箱直出浏览器原生三件套 html/css/js（不是 Svelte/React/Vue 模板或组件代码，无需编译），并支持 ECharts 所有图表与组件直出（含 custom/renderItem/甘特图、map、chord 等）以及 TanStack Table。html 是原生 HTML 片段，css 是原生 CSS，沙箱默认加载 Basecoat UI 和 Tailwind 浏览器 Play CDN，html 默认用 Basecoat 语义组件类和 Tailwind 语义 token 类（bg-background/text-foreground/bg-card/text-card-foreground/bg-primary/text-primary-foreground/bg-muted/text-muted-foreground/border-border 等）或 var(--chart-1..5) 等 CSS 变量，禁止写死颜色，配色随配色方案同步。js 是原生浏览器 JS 函数体（无需 import/export，HTML/CSS 挂载后执行，可用 echarts、TanStackTable、el、data、api 和 iframe 内 document/window，可返回 chart 实例或清理函数）；data 为 JSON 对象；api 提供 getShared/setShared/patchShared/onSharedChange 跨卡片共享数据，其他卡片的图表会自动同步。带 CSP、超时和 postMessage 数据通道；禁止网络、父页面、宿主 DOM、存储和密钥访问，不能控制卡片外宿主控件。",
+    },
+    AdvancedTable: {
+      props: advancedContentProps,
+      description:
+        "高级表格：独立 iframe 沙箱直出浏览器原生 html/css/js（不是 Svelte/React/Vue 模板或组件代码），用于 TanStack Table 或任意交互表格。沙箱默认加载 Basecoat UI 和 Tailwind 浏览器 Play CDN，html 默认用 Basecoat .table/.input/.btn 等语义组件类和 Tailwind 语义 token 类或 CSS 变量，禁止写死颜色，配色随配色方案同步。js 可用 TanStackTable（@tanstack/table-core v8 完整核心 API：createTable、getCoreRowModel、getSortedRowModel、getFilteredRowModel、getPaginationRowModel、getGroupedRowModel、getExpandedRowModel、createColumnHelper、filterFns、sortingFns 等；不是 React/Svelte 适配器，没有 flexRender）、echarts、el、data、api。支持排序、筛选、分页、分组、展开、行选择等；state 用 onStateChange 更新并 table.setOptions({...prev, state}) 同步，初始 state 可从 {...table.initialState} 开始。api 提供跨卡片共享数据同步；带 CSP、超时和沙箱隔离；禁止网络、父页面、宿主 DOM、存储和密钥访问，不能控制卡片外宿主控件。",
+    },
+    Table: {
+      props: z.object({
+        title: z.string().nullable(),
+        columns: z.array(z.string()).min(1),
+        rows: staticTableRows,
+      }),
+      description:
+        "静态数据表格，用于小型表格、线框表格、数据清单（最多 200 行）。columns 是列名数组，rows 是行数组，每行与 columns 等长；单元格用字符串或数字。不要用文本拼表格。大数据量、随机数据或需要排序/筛选/分页时请使用 AdvancedTable 程序化生成。",
+    },
+    FlowCanvas: {
+      props: z.object({
+        heightPreset: z.enum(["sm", "md", "lg"]).nullable(),
+        nodes: z.array(flowNodeSchema).min(1),
+        edges: z.array(flowEdgeSchema).nullable(),
+      }),
+      description:
+        "Svelte Flow 无限画布，可平移、缩放、拖拽节点，用于在卡片中承载控件节点。nodes 每个节点包含唯一 id、x、y、kind（TextBlock/KpiCard/EChart/Table）及对应控件字段；EChart 节点用 mode 选择 option/advanced；edges 可选连线数组。",
+    },
+  },
+  actions: {},
+});
+
+const advancedGanttExample = JSON.stringify({
+  op: "add",
+  path: "/elements/body",
+  value: {
+    type: "AdvancedChart",
+    props: {
+      title: "项目甘特图（示例数据）",
+      heightPreset: "md",
+      html: "<div id=\"chart\" class=\"h-full w-full\"></div>",
+      css: "#chart { width: 100%; height: 100%; }",
+      js: "const color = getComputedStyle(document.documentElement).getPropertyValue('--chart-1').trim() || '#337ea9';\nconst chart = echarts.init(document.getElementById('chart'), 'genui', { renderer: 'canvas' });\nchart.setOption({\n  grid: { left: 72, right: 20, top: 16, bottom: 28 },\n  xAxis: { type: 'time', min: data.start, max: data.end },\n  yAxis: { type: 'category', data: data.tasks.map((t) => t.name), inverse: true },\n  series: [{\n    type: 'custom',\n    renderItem: (params, api) => {\n      const index = api.value(0);\n      const start = api.coord([api.value(1), index]);\n      const end = api.coord([api.value(2), index]);\n      const height = api.size([0, 1])[1] * 0.5;\n      return {\n        type: 'rect',\n        shape: { x: start[0], y: start[1] - height / 2, width: Math.max(1, end[0] - start[0]), height },\n        style: { fill: color },\n      };\n    },\n    encode: { x: [1, 2], y: 0 },\n    data: data.tasks.map((task, i) => [i, task.start, task.end]),\n  }],\n});\nreturn chart;",
+      data: {"start": "2026-01-01", "end": "2026-01-12", "tasks": [{"name": "需求", "start": "2026-01-01", "end": "2026-01-05"}, {"name": "开发", "start": "2026-01-05", "end": "2026-01-11"}]},
+    },
+    children: [],
+  },
+});
+
+const advancedExample = JSON.stringify({
+  op: "add",
+  path: "/elements/body",
+  value: {
+    type: "AdvancedChart",
+    props: {
+      title: "高级示例",
+      heightPreset: "md",
+      html: "<div id=\"chart\" class=\"h-full w-full\"></div>",
+      css: "#chart { width: 100%; height: 100%; }",
+      js: "const chart = echarts.init(document.getElementById('chart'), 'genui', { renderer: 'canvas' });\nchart.setOption({ xAxis: { type: 'category', data: data.labels }, yAxis: { type: 'value' }, series: [{ type: 'bar', data: data.values }] });\nreturn chart;",
+      data: { labels: ["甲", "乙"], values: [12, 25] },
+    },
+    children: [],
+  },
+});
+
+const advancedTableExample = JSON.stringify({
+  op: "add",
+  path: "/elements/body",
+  value: {
+    type: "AdvancedTable",
+    props: {
+      title: "TanStack 表格",
+      heightPreset: "md",
+      html: "<div class=\"flex h-full flex-col gap-2 text-sm text-foreground\">\n  <div class=\"flex flex-wrap items-center gap-2\">\n    <input id=\"query\" type=\"search\" class=\"input max-w-xs\" placeholder=\"筛选...\" />\n    <span id=\"summary\" class=\"text-xs text-muted-foreground\"></span>\n    <button id=\"clear\" type=\"button\" class=\"btn ms-auto\" data-variant=\"outline\" data-size=\"sm\">清空筛选</button>\n  </div>\n  <div class=\"table-container min-h-0 flex-1 overflow-auto rounded-lg border border-border\">\n    <table id=\"table\" class=\"table\"></table>\n  </div>\n  <div class=\"flex items-center justify-end gap-2\">\n    <button id=\"prev\" type=\"button\" class=\"btn\" data-variant=\"outline\" data-size=\"sm\">上一页</button>\n    <span id=\"page\" class=\"text-xs text-muted-foreground\"></span>\n    <button id=\"next\" type=\"button\" class=\"btn\" data-variant=\"outline\" data-size=\"sm\">下一页</button>\n  </div>\n</div>",
+      css: "",
+      js: "const rows = (data.rows || []).map((row, index) => ({ id: index, name: row[0], amount: Number(row[1]) || 0 }));\nconst columns = [\n  { accessorKey: 'name', header: '项目' },\n  { accessorKey: 'amount', header: '数量' },\n];\nlet state = {};\nconst table = TanStackTable.createTable({\n  data: rows,\n  columns,\n  state,\n  initialState: { pagination: { pageIndex: 0, pageSize: 3 }, sorting: [{ id: 'amount', desc: true }] },\n  onStateChange: (updater) => {\n    state = typeof updater === 'function' ? updater(state) : updater;\n    table.setOptions((prev) => ({ ...prev, state }));\n    render();\n  },\n  getCoreRowModel: TanStackTable.getCoreRowModel(),\n  getSortedRowModel: TanStackTable.getSortedRowModel(),\n  getFilteredRowModel: TanStackTable.getFilteredRowModel(),\n  getPaginationRowModel: TanStackTable.getPaginationRowModel(),\n  globalFilterFn: 'includesString',\n});\nstate = { ...table.initialState };\ntable.setOptions((prev) => ({ ...prev, state }));\nconst tableEl = document.getElementById('table');\nconst queryEl = document.getElementById('query');\nconst clearEl = document.getElementById('clear');\nconst summaryEl = document.getElementById('summary');\nconst pageEl = document.getElementById('page');\nconst prevEl = document.getElementById('prev');\nconst nextEl = document.getElementById('next');\nfunction render() {\n  tableEl.replaceChildren();\n  const headRow = document.createElement('tr');\n  table.getHeaderGroups()[0].headers.forEach((header) => {\n    const th = document.createElement('th');\n    const sorted = header.column.getIsSorted();\n    th.className = 'cursor-pointer select-none';\n    th.textContent = String(header.column.columnDef.header) + (sorted === 'asc' ? ' ▲' : sorted === 'desc' ? ' ▼' : '');\n    th.addEventListener('click', () => header.column.toggleSorting(undefined, true));\n    headRow.appendChild(th);\n  });\n  const thead = document.createElement('thead');\n  thead.appendChild(headRow);\n  const tbody = document.createElement('tbody');\n  const modelRows = table.getRowModel().rows;\n  modelRows.forEach((row) => {\n    const tr = document.createElement('tr');\n    row.getVisibleCells().forEach((cell) => {\n      const td = document.createElement('td');\n      td.textContent = cell.getValue();\n      tr.appendChild(td);\n    });\n    tbody.appendChild(tr);\n  });\n  if (!modelRows.length) {\n    const tr = document.createElement('tr');\n    const td = document.createElement('td');\n    td.colSpan = 2;\n    td.className = 'text-center text-muted-foreground';\n    td.textContent = '暂无数据';\n    tr.appendChild(td);\n    tbody.appendChild(tr);\n  }\n  tableEl.appendChild(thead);\n  tableEl.appendChild(tbody);\n  summaryEl.textContent = table.getFilteredRowModel().rows.length + ' / ' + rows.length + ' 行';\n  pageEl.textContent = (table.getState().pagination.pageIndex + 1) + ' / ' + Math.max(1, table.getPageCount());\n  prevEl.disabled = !table.getCanPreviousPage();\n  nextEl.disabled = !table.getCanNextPage();\n}\nqueryEl.addEventListener('input', () => {\n  table.setGlobalFilter(queryEl.value);\n  table.setPageIndex(0);\n});\nclearEl.addEventListener('click', () => {\n  queryEl.value = '';\n  table.setGlobalFilter('');\n  table.setPageIndex(0);\n});\nprevEl.addEventListener('click', () => table.previousPage());\nnextEl.addEventListener('click', () => table.nextPage());\nrender();",
+      data: { rows: [["项目A", 42], ["项目B", 17], ["项目C", 25], ["项目D", 8], ["项目E", 31]] },
+    },
+    children: [],
+  },
+});
+
+export const systemPrompt = [
+  "只输出 RFC 6902 JSONL，每行一个完整操作，不加 Markdown。修改已有看板时只输出需要的补丁。",
+  "新建时先声明全部卡片 ID，然后按卡片逐一输出内容。格式示例（根据需求替换所有内容）：",
+  '{"op":"add","path":"/root","value":"grid"}',
+  '{"op":"add","path":"/elements/grid","value":{"type":"DashboardGrid","props":{"columns":1},"children":["card"]}}',
+  '{"op":"add","path":"/elements/card","value":{"type":"DashboardCard","props":{"title":null,"colSpan":1,"rowSpan":1},"children":["body"]}}',
+  '{"op":"add","path":"/elements/body","value":{"type":"EChart","props":{"title":null,"heightPreset":"md","option":{"title":{"text":"示例数据"},"tooltip":{"trigger":"axis"},"xAxis":{"type":"category","data":["甲","乙"]},"yAxis":{"type":"value"},"series":[{"type":"line","name":"数量","data":[12,25]}]}},"children":[]}}',
+  '表格示例：{"op":"add","path":"/elements/body","value":{"type":"Table","props":{"title":"示例数据","columns":["项目","数量"],"rows":[["A",42],["B",17]]},"children":[]}}',
+  '无限画布示例：{"op":"add","path":"/elements/body","value":{"type":"FlowCanvas","props":{"heightPreset":"md","nodes":[{"id":"n1","x":0,"y":0,"kind":"KpiCard","label":"收入","value":"¥128,400","hint":"示例数据"},{"id":"n2","x":320,"y":0,"kind":"EChart","mode":"option","title":null,"option":{"xAxis":{"type":"category","data":["A","B"]},"yAxis":{"type":"value"},"series":[{"type":"line","data":[12,25]}]},"html":null,"css":null,"js":null,"data":null,"heightPreset":"sm"}],"edges":[{"id":"e1","source":"n1","target":"n2","label":null}]},"children":[]}}',
+'高级示例：' + advancedExample,
+  '高级甘特图示例（custom/renderItem）：' + advancedGanttExample,
+  '高级 TanStack 表格示例：' + advancedTableExample,
+  "可用组件与属性（nullable 字段可以省略）：",
+  ...Object.entries(catalog.data.components).map(
+    ([name, component]) => `${name}: ${component.description} ${JSON.stringify(z.toJSONSchema(component.props).properties)}`,
+  ),
+  ...layoutRules,
+].join("\n");
