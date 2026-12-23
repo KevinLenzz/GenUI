@@ -8,7 +8,8 @@
     "build": "vite build",
     "build:single": "vite build --mode single",
     "preview": "vite preview",
-    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json"
+    "check": "pnpm i18n:compile && svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
+    "i18n:compile": "paraglide-js compile --project ./project.inlang --outdir ./src/lib/paraglide --strategy localStorage baseLocale --silent"
   },
   "devDependencies": {
     "@internationalized/date": "^3.12.0",

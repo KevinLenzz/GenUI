@@ -9,6 +9,7 @@
   import { kanban } from "./llm-store.svelte";
   import { testPiConnection } from "./pi-llm";
   import { listModels, listProviders, listThinkingLevels } from "./pi-models";
+  import { m } from "$lib/paraglide/messages.js";
 
   let testing = $state(false);
   let testResult = $state<{ ok: boolean; text: string } | null>(null);
@@ -55,10 +56,10 @@
     testResult = null;
     try {
       await testPiConnection(kanban.config, controller.signal);
-      if (testAbort === controller) testResult = { ok: true, text: "连接成功" };
+      if (testAbort === controller) testResult = { ok: true, text: m.connection_success() };
     } catch (error) {
       if (controller.signal.aborted) return;
-      const text = error instanceof Error ? error.message : "连接失败";
+      const text = error instanceof Error ? error.message : m.connection_failed();
       testResult = { ok: false, text };
     } finally {
       if (testAbort === controller) testing = false;
@@ -100,16 +101,16 @@
   data-page-agent-ignore="true"
   data-browser-use-ignore="true"
   role="dialog"
-  aria-label="模型配置"
+  aria-label={m.model_config()}
   class="fixed z-[2147483643] max-h-[min(70vh,620px)] gap-2 overflow-auto rounded-xl p-3 text-sm shadow-[0_12px_36px_color-mix(in_srgb,var(--foreground)_16%,transparent)] ring-1 ring-border [--card-spacing:--spacing(3)]"
   style={anchorStyle}
 >
   <div class="flex items-center justify-between gap-2 px-1">
-    <span class="font-medium text-card-foreground">模型配置</span>
+    <span class="font-medium text-card-foreground">{m.model_config()}</span>
     <Button
       variant="ghost"
       size="icon-xs"
-      aria-label="关闭模型配置"
+      aria-label={m.close_model_config()}
       onclick={() => (kanban.configOpen = false)}
     >
       <XIcon class="size-3.5" />
@@ -119,24 +120,24 @@
   <div class="grid gap-2.5">
     <div class="grid grid-cols-2 gap-2">
       <div class="flex min-w-0 flex-col gap-1.5">
-        <Label for="provider" class="font-normal">供应商</Label>
+        <Label for="provider" class="font-normal">{m.provider()}</Label>
         <Select.Root type="single" value={kanban.config.provider} onValueChange={setProvider}>
           <Select.Trigger id="provider" class="w-full min-w-0 bg-background">
             <span class="truncate">
-              {kanban.config.provider === "custom" ? "自定义兼容接口" : kanban.config.provider}
+              {kanban.config.provider === "custom" ? m.custom_provider() : kanban.config.provider}
             </span>
           </Select.Trigger>
           <Select.Content>
             {#each listProviders() as provider (provider)}
-              <Select.Item value={provider} label={provider === "custom" ? "自定义兼容接口" : provider}>
-                {provider === "custom" ? "自定义兼容接口" : provider}
+              <Select.Item value={provider} label={provider === "custom" ? m.custom_provider() : provider}>
+                {provider === "custom" ? m.custom_provider() : provider}
               </Select.Item>
             {/each}
           </Select.Content>
         </Select.Root>
       </div>
       <div class="flex min-w-0 flex-col gap-1.5">
-        <Label for="thinkingLevel" class="font-normal">思考强度</Label>
+        <Label for="thinkingLevel" class="font-normal">{m.thinking_level()}</Label>
         <Select.Root
           type="single"
           value={kanban.config.thinkingLevel}
@@ -160,7 +161,7 @@
 
     {#if kanban.config.provider === "custom"}
       <div class="flex flex-col gap-1.5">
-        <Label for="baseURL" class="font-normal">接口地址</Label>
+        <Label for="baseURL" class="font-normal">{m.base_url()}</Label>
         <Input
           id="baseURL"
           name="baseURL"
@@ -170,7 +171,7 @@
         />
       </div>
       <div class="flex flex-col gap-1.5">
-        <Label for="model" class="font-normal">模型</Label>
+        <Label for="model" class="font-normal">{m.model()}</Label>
         <Input
           id="model"
           name="model"
@@ -181,7 +182,7 @@
       </div>
     {:else}
       <div class="flex flex-col gap-1.5">
-        <Label for="model" class="font-normal">模型</Label>
+        <Label for="model" class="font-normal">{m.model()}</Label>
         <Select.Root type="single" value={kanban.config.model} onValueChange={setModel}>
           <Select.Trigger id="model" class="w-full min-w-0 bg-background">
             <span class="truncate">{kanban.config.model}</span>
@@ -196,7 +197,7 @@
     {/if}
 
     <div class="flex flex-col gap-1.5">
-      <Label for="proxyURL" class="font-normal">FastAPI 代理地址（可选）</Label>
+      <Label for="proxyURL" class="font-normal">{m.proxy_url()}</Label>
       <Input
         id="proxyURL"
         name="proxyURL"
@@ -209,7 +210,7 @@
     </div>
 
     <div class="flex flex-col gap-1.5">
-      <Label for="apiKey" class="font-normal">API Key</Label>
+      <Label for="apiKey" class="font-normal">{m.api_key()}</Label>
       <Input
         id="apiKey"
         name="apiKey"
@@ -222,7 +223,7 @@
 
     <div class="flex items-center justify-between gap-2">
       <Button variant="outline" size="sm" class="bg-background" disabled={testing || kanban.streaming} onclick={testConnection}>
-        {testing ? "测试中" : "连接测试"}
+        {testing ? m.testing() : m.test_connection()}
       </Button>
       {#if testResult}
         <span class="min-w-0 text-right text-xs {testResult.ok ? 'text-[#448361]' : 'text-destructive'}">
@@ -232,7 +233,7 @@
     </div>
 
     <p class="text-[11px] leading-relaxed text-muted-foreground">
-      仅显示支持 API Key 的供应商，密钥只保存在本机。思考强度仅用于生成控件；普通对话、意图分类和页面控制固定关闭推理。留空代理时浏览器直连（可能被 CORS 拦截），填写后经 FastAPI 原样转发。
+      {m.config_help()}
     </p>
   </div>
 </Card>

@@ -9,6 +9,7 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-single
 dist-ssr
 *.local
 
@@ -22,3 +23,10 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Generated i18n output / inlang local state
+src/lib/paraglide
+project.inlang/*
+!project.inlang/settings.json
+!project.inlang/descriptions.json
+!project.inlang/paraglide.config.*

@@ -10,6 +10,11 @@
   import { Input } from "$lib/components/ui/input";
   import { theme } from "$lib/theme.svelte";
   import { colorSchemes } from "$lib/tweakcn-themes";
+  import { m } from "$lib/paraglide/messages.js";
+
+  function schemeTitle(scheme: (typeof colorSchemes)[number]): string {
+    return scheme.source === "default" ? m.default_scheme_title() : scheme.title;
+  }
 
   let open = $state(false);
   let search = $state("");
@@ -20,9 +25,10 @@
     if (!query) return colorSchemes;
     return colorSchemes.filter(
       (scheme) =>
+        schemeTitle(scheme).toLowerCase().includes(query) ||
         scheme.title.toLowerCase().includes(query) ||
         scheme.id.toLowerCase().includes(query) ||
-        (scheme.source === "default" ? "默认 notion" : "tweakcn").includes(query),
+        (scheme.source === "default" ? `${m.scheme_default().toLowerCase()} notion` : "tweakcn").includes(query),
     );
   });
 
@@ -55,11 +61,11 @@
     class="gap-2 bg-card px-4"
     aria-haspopup="dialog"
     aria-expanded={open}
-    title={`当前配色：${theme.scheme.title}`}
+    title={m.current_color_scheme({ name: schemeTitle(theme.scheme) })}
     onclick={() => (open = !open)}
   >
     <PaletteIcon class="size-4" />
-    <span>配色方案</span>
+    <span>{m.color_scheme()}</span>
     <span
       class="size-3 rounded-full border border-border"
       style={`background: ${theme.cssVars["--primary"] ?? "var(--primary)"}`}
@@ -71,18 +77,18 @@
     <Card
       data-page-agent-ignore="true"
       role="dialog"
-      aria-label="配色方案"
+      aria-label={m.color_scheme()}
       class="absolute right-0 top-full z-50 mt-2 w-[min(440px,calc(100vw-2rem))] gap-3 overflow-hidden rounded-xl p-3 text-sm shadow-[0_12px_36px_color-mix(in_srgb,var(--foreground)_16%,transparent)] ring-1 ring-border [--card-spacing:--spacing(3)]"
     >
       <div class="flex items-center justify-between gap-2 px-1">
         <div class="min-w-0">
-          <div class="font-medium text-card-foreground">配色方案</div>
-          <div class="text-xs text-muted-foreground">页面 UI、Basecoat 直出 UI、ECharts 与 TanStack Table 同步</div>
+          <div class="font-medium text-card-foreground">{m.color_scheme()}</div>
+          <div class="text-xs text-muted-foreground">{m.color_scheme_subtitle()}</div>
         </div>
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label="关闭配色方案"
+          aria-label={m.close_color_scheme()}
           onclick={() => (open = false)}
         >
           <XIcon class="size-3.5" />
@@ -94,8 +100,8 @@
         <Input
           bind:value={search}
           class="h-8 bg-background ps-8"
-          placeholder="搜索 tweakcn 配色..."
-          aria-label="搜索配色方案"
+          placeholder={m.search_scheme_placeholder()}
+          aria-label={m.search_scheme_label()}
         />
       </div>
 
@@ -123,26 +129,26 @@
               {/if}
             </span>
             <span class="flex min-w-0 items-center gap-1.5">
-              <span class="truncate text-xs font-medium text-foreground">{scheme.title}</span>
+              <span class="truncate text-xs font-medium text-foreground">{schemeTitle(scheme)}</span>
               <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground">
-                {scheme.source === "default" ? "默认" : "tweakcn"}
+                {scheme.source === "default" ? m.scheme_default() : "tweakcn"}
               </span>
             </span>
           </button>
         {:else}
-          <p class="col-span-full px-1 py-6 text-center text-xs text-muted-foreground">没有匹配的配色方案</p>
+          <p class="col-span-full px-1 py-6 text-center text-xs text-muted-foreground">{m.scheme_no_match()}</p>
         {/each}
       </div>
 
       <div class="flex items-center justify-between gap-2 border-t border-border px-1 pt-2 text-xs text-muted-foreground">
-        <span>配色来源：tweakcn.com</span>
+        <span>{m.scheme_source_footer()}</span>
         <a
           class="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
           href="https://tweakcn.com/themes"
           target="_blank"
           rel="noreferrer"
         >
-          浏览主题
+          {m.browse_themes()}
           <ExternalLinkIcon class="size-3" />
         </a>
       </div>

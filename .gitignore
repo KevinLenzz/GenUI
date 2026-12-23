@@ -1,0 +1,8 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+
+# Environment and logs
+.env
+.env.*
+*.log

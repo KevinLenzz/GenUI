@@ -1,6 +1,7 @@
 import { defineCatalog } from "@json-render/core";
 import { schema } from "@json-render/svelte/schema";
 import { z } from "zod";
+import { m } from "$lib/paraglide/messages.js";
 
 const layoutRules = [
   "根节点必须是 DashboardGrid。",
@@ -21,7 +22,7 @@ const layoutRules = [
 const staticTableRows = z
   .array(z.array(z.union([z.string(), z.number()])))
   .min(1)
-  .max(200, "静态表格最多 200 行；大数据量请使用 AdvancedTable 在 js 中程序化生成并用 TanStack Table 分页");
+  .max(200, m.error_table_static_limit());
 
 const flowNodeSchema = z.discriminatedUnion("kind", [
   z.object({

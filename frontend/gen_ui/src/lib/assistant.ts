@@ -2,13 +2,17 @@ import { arrangeFlowCanvas } from "./flow-layout";
 import { kanban, type HistoryEntry } from "./llm-store.svelte";
 import { completePiText } from "./pi-llm";
 import type { PiSelection } from "./pi-models";
+import { m } from "$lib/paraglide/messages.js";
+import { getLocale } from "$lib/paraglide/runtime.js";
 
 export type AssistantIntent = "chat" | "generate" | "operate";
 
 const greeting =
-  /^(?:你好|您好|嗨|哈喽|hi|hello|hey|在吗|在不在|谢谢|多谢|辛苦了|你是谁|你能做什么|你会什么|怎么用|帮助|help)[!！。.?？\s]*$/i;
-const generateVerb = /生成|做一[个张份]|做个|画一[个张]|画张|加一[个张]|放一[个张]|新增|添加|删除|去掉|改成|换成|替换|调整这个|帮我做|(?:往|向|在).*?(?:画布|节点).*?(?:加|放|生成|添加)/;
-const operateVerb = /时间范围|近\s*\d+\s*天|打开模型|关闭模型|模型配置|恢复上|上一个版本|控制页面|操作页面|\/控制|\/操作|\/agent|排版|排一下|整理|排列|拖动|缩放|平移|点击|滚动|切换|布局/;
+  /^(?:你好|您好|嗨|哈喽|hi|hello|hey|在吗|在不在|谢谢|多谢|辛苦了|你是谁|你能做什么|你会什么|怎么用|帮助|help|good morning|good evening|thanks|thank you|who are you|what can you do)[!！。.?？\s]*$/i;
+const generateVerb =
+  /生成|做一[个张份]|做个|画一[个张]|画张|加一[个张]|放一[个张]|新增|添加|删除|去掉|改成|换成|替换|调整这个|帮我做|(?:往|向|在).*?(?:画布|节点).*?(?:加|放|生成|添加)|\b(?:generate|create|make|draw|build|add|append|insert|remove|delete|change|replace|adjust|update|edit)\b/i;
+const operateVerb =
+  /时间范围|近\s*\d+\s*天|打开模型|关闭模型|模型配置|恢复上|上一个版本|控制页面|操作页面|\/控制|\/操作|\/agent|排版|排一下|整理|排列|拖动|缩放|平移|点击|滚动|切换|布局|\b(?:time range|last \d+ days|open model|close model|model config(?:uration)?|restore|previous version|control page|operate page|arrange|tidy|layout|drag|zoom|pan|click|scroll|switch)\b/i;
 
 export function detectIntent(text: string): AssistantIntent | null {
   const task = text.trim();
@@ -21,10 +25,12 @@ export function detectIntent(text: string): AssistantIntent | null {
 
 export function isUndoLastGeneration(text: string): boolean {
   const task = text.trim();
-  if (!/(删除|删掉|移除|撤销|撤掉|回滚|去掉)/.test(task)) return false;
+  if (!/(删除|删掉|移除|撤销|撤掉|回滚|去掉|\bundo\b|\brevert\b|\brollback\b)/i.test(task)) return false;
   return (
     /(?:上[一]?个|上一轮|上一步|上一次|刚才|刚刚|最后一次|上一要求).*(?:生成|要求|控件|内容|结果)?/.test(task) ||
-    /^(撤销|回滚|撤回)(上一步|上一轮|上一次|刚才)?[。.!！\s]*$/.test(task)
+    /^(撤销|回滚|撤回)(上一步|上一轮|上一次|刚才)?[。.!！\s]*$/.test(task) ||
+    /\b(?:undo|revert|rollback)\b/i.test(task) ||
+    /\b(?:remove|delete)\s+(?:the\s+)?(?:last|previous)\b/i.test(task)
   );
 }
 
@@ -40,7 +46,7 @@ export async function classifyIntent(
     const word = await completePiText(
       selection,
       "Classify one user message for a dashboard page. Reply with exactly one word: chat, generate, or operate. chat means greeting, question, or explanation. generate means create or edit widgets. operate means control the page: click, scroll, drag, arrange layout, or change existing controls and settings. If unsure, reply chat.",
-      context ? `${context}\n用户：${text}` : text,
+      context ? `${context}\nUser: ${text}` : text,
       signal,
       8,
     );
@@ -59,15 +65,23 @@ export async function replyInChat(
   history = "",
   signal?: AbortSignal,
 ): Promise<string> {
-  const board = kanban.spec ? "已有看板" : "还没有看板";
+  const english = getLocale() === "en";
+  const period = periodLabel(kanban.period);
+  const system = english
+    ? [
+        "You are the assistant on this generative dashboard page. Answer briefly in English. Output chat only; never output JSON, widget specs, or patches.",
+        "Greetings, questions, and explanations should be answered directly. Only when the user explicitly asks to generate or edit widgets should you suggest describing the specific widget.",
+        `The current time range is ${period}, and ${kanban.spec ? "a dashboard already exists" : "there is no dashboard yet"}.`,
+      ].join("\n")
+    : [
+        "你是这个生成式看板页面里的助手。用中文简短回答，只输出对话，不要输出 JSON、控件规格或补丁。",
+        "普通问候、提问和解释都直接回答。只有用户明确要生成或修改控件时，才建议他们描述具体控件。",
+        `当前时间范围是${period}，${kanban.spec ? "已有看板" : "还没有看板"}。`,
+      ].join("\n");
   return completePiText(
     selection,
-    [
-      "你是这个生成式看板页面里的助手。用中文简短回答，只输出对话，不要输出 JSON、控件规格或补丁。",
-      "普通问候、提问和解释都直接回答。只有用户明确要生成或修改控件时，才建议他们描述具体控件。",
-      `当前时间范围是${periodLabel(kanban.period)}，${board}。`,
-    ].join("\n"),
-    history ? `${history}\n用户：${text}` : text,
+    system,
+    history ? `${history}\n${english ? "User" : "用户"}：${text}` : text,
     signal,
   );
 }
@@ -79,36 +93,42 @@ export type PageIntentResult = {
 };
 
 export function runPageIntent(text: string): PageIntentResult {
-  const days = text.match(/近?\s*(7|30|90)\s*天/);
+  const days = text.match(/(?:近|last|past)?\s*(7|30|90)\s*(?:天|days?)/i);
   if (days) {
     const period = `${days[1]}d`;
     kanban.setPeriod(period);
-    return { handled: true, reply: `已切换到${periodLabel(period)}。` };
+    return { handled: true, reply: m.switched_period({ period: periodLabel(period) }) };
   }
-  if (/关闭模型/.test(text)) {
+  if (/关闭模型|close model(?: config(?:uration)?)?/i.test(text)) {
     kanban.configOpen = false;
-    return { handled: true, reply: "已关闭模型配置。" };
+    return { handled: true, reply: m.model_config_closed_reply() };
   }
-  if (/模型配置|打开模型/.test(text)) {
+  if (/模型配置|打开模型|open model(?: config(?:uration)?)?/i.test(text)) {
     kanban.configOpen = true;
-    return { handled: true, reply: "已打开模型配置。" };
+    return { handled: true, reply: m.model_config_opened_reply() };
   }
   const previous = kanban.history[0];
-  if (previous && /恢复|上一个版本/.test(text)) {
+  if (previous && /恢复|上一个版本|restore|previous version/i.test(text)) {
     const entry = kanban.restore(previous.id);
-    return { handled: true, reply: `已恢复「${previous.label}」。`, restoredHistory: entry };
+    return {
+      handled: true,
+      reply: m.restored_version_reply({ label: previous.label }),
+      restoredHistory: entry,
+    };
   }
   if (
-    /(?:整理|排版|排一下|排列|对齐|布局|调整).*(?:画布|节点)|(?:画布|节点).*(?:整理|排版|排一下|排列|对齐|布局|调整)/.test(text)
+    /(?:整理|排版|排一下|排列|对齐|布局|调整).*(?:画布|节点)|(?:画布|节点).*(?:整理|排版|排一下|排列|对齐|布局|调整)|(?:arrange|tidy|layout|align).*(?:canvas|nodes)|(?:canvas|nodes).*(?:arrange|tidy|layout|align)/i.test(
+      text,
+    )
   ) {
     const count = arrangeFlowCanvas();
-    if (count > 0) return { handled: true, reply: "已自动整理无限画布节点布局。" };
+    if (count > 0) return { handled: true, reply: m.arranged_canvas_reply() };
   }
   return { handled: false, reply: "" };
 }
 
 function periodLabel(period: string): string {
-  if (period === "7d") return "近 7 天";
-  if (period === "90d") return "近 90 天";
-  return "近 30 天";
+  if (period === "7d") return m.period_7d();
+  if (period === "90d") return m.period_90d();
+  return m.period_30d();
 }

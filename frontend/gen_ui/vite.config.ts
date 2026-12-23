@@ -103,7 +103,13 @@ export default defineConfig(({ mode }) => {
       // Remove this `apply` property to enable devtools for build as well
       apply: 'serve',
     },
-    plugins: [paraglideVitePlugin({ project: "./project.inlang", outdir: "./src/paraglide", emitTsDeclarations: true }),
+    plugins: [
+      paraglideVitePlugin({
+        project: './project.inlang',
+        outdir: './src/lib/paraglide',
+        emitTsDeclarations: true,
+        strategy: ['localStorage', 'baseLocale'],
+      }),
       sandboxPlugin(single),
       singleFaviconPlugin(single),
       tailwindcss(),

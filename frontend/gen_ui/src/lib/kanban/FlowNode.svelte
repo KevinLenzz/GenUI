@@ -5,6 +5,7 @@
   import KpiView from "./KpiView.svelte";
   import TableView from "./TableView.svelte";
   import type { FlowNode } from "./types";
+  import { m } from "$lib/paraglide/messages.js";
 
   let { data, selected, id }: NodeProps = $props();
   const node = $derived(data as unknown as FlowNode);
@@ -19,12 +20,12 @@
   });
   const label = $derived(
     node.kind === "TextBlock"
-      ? "文本"
+      ? m.flow_kind_text()
       : node.kind === "KpiCard"
-        ? "指标"
+        ? m.flow_kind_kpi()
         : node.kind === "EChart"
-          ? "图表"
-          : "表格",
+          ? m.flow_kind_chart()
+          : m.flow_kind_table(),
   );
 </script>
 

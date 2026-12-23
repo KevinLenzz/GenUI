@@ -3,6 +3,7 @@
   import { Card } from "$lib/components/ui/card";
   import { dragHandle } from "svelte-dnd-action";
   import { colSpanClasses, colSpanOf, rowSpanClasses, rowSpanOf } from "./layout";
+  import { m } from "$lib/paraglide/messages.js";
 
   type CardProps = {
     title: string | null;
@@ -29,8 +30,8 @@
     role="button"
     tabindex="0"
     class="absolute right-1.5 top-1.5 z-10 flex h-7 w-7 touch-none items-center justify-center rounded-md border border-border/70 bg-card/90 text-muted-foreground/70 opacity-0 shadow-sm backdrop-blur-sm transition-opacity hover:text-foreground focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 group-hover:pointer-events-auto group-hover:opacity-100 pointer-events-none"
-    aria-label="拖拽排序 {props.title ?? ''}"
-    title="拖拽排序"
+    aria-label={props.title ? m.drag_reorder_label({ title: props.title }) : m.drag_reorder()}
+    title={m.drag_reorder()}
     use:dragHandle
   >
     <span aria-hidden="true" class="text-base leading-none">⠿</span>

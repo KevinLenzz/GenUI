@@ -15,6 +15,7 @@ import {
   validateAdvancedChartJs,
 } from "./kanban/echarts-option";
 import type { ConversationSnapshot } from "./conversation.svelte";
+import { m } from "$lib/paraglide/messages.js";
 
 const STORAGE_KEY = "genui.kanban";
 const MAX_GENERATION_CHARS = 120_000;
@@ -157,7 +158,7 @@ function normalizeAdvancedChartProps(props: Record<string, unknown>) {
 
 function validateEChartPayload(option: unknown, key: string) {
   const result = sanitizeEChartsOption(option);
-  if (!result.ok) throw new Error(`图表 ${key} 的 option 不符合安全白名单：${result.error}`);
+  if (!result.ok) throw new Error(m.error_chart_safe({ key, error: result.error }));
 }
 
 function validateAdvancedPayload(
@@ -168,13 +169,13 @@ function validateAdvancedPayload(
   key: string,
 ) {
   const htmlError = validateAdvancedChartHtml(html);
-  if (htmlError) throw new Error(`高级图表 ${key} 的 ${htmlError}`);
+  if (htmlError) throw new Error(m.error_advanced_field({ key, message: htmlError }));
   const cssError = validateAdvancedChartCss(css);
-  if (cssError) throw new Error(`高级图表 ${key} 的 ${cssError}`);
+  if (cssError) throw new Error(m.error_advanced_field({ key, message: cssError }));
   const jsError = validateAdvancedChartJs(js);
-  if (jsError) throw new Error(`高级图表 ${key} 的 ${jsError}`);
+  if (jsError) throw new Error(m.error_advanced_field({ key, message: jsError }));
   const dataResult = sanitizeEChartsData(data ?? {});
-  if (!dataResult.ok) throw new Error(`高级图表 ${key} 的 data 无效：${dataResult.error}`);
+  if (!dataResult.ok) throw new Error(m.error_advanced_data_invalid({ key, error: dataResult.error }));
 }
 
 function normalizeFlowNode(raw: unknown, index: number): unknown {
@@ -261,40 +262,38 @@ function validateBoard(spec: Spec, prompt: string) {
   const grid = spec.elements[spec.root];
   const cards = grid?.children;
   if (grid?.type !== "DashboardGrid" || grid.repeat || !Array.isArray(cards) || !cards.length || new Set(cards).size !== cards.length)
-    throw new Error("模型未返回有效的卡片网格。");
+    throw new Error(m.error_invalid_grid());
   const poem = /一句诗|一行诗/.test(prompt) && !/图表|指标|以及|同时|添加|追加/.test(prompt);
   for (const id of cards) {
     const card = spec.elements[id];
     if (card?.type !== "DashboardCard" || card.repeat || !Array.isArray(card.children) || !card.children.length || new Set(card.children).size !== card.children.length)
-      throw new Error("模型返回了空卡片或不支持的布局。");
+      throw new Error(m.error_empty_card_layout());
     for (const key of card.children) {
       const body = spec.elements[key];
       if (!body || body.repeat || !BODY_TYPES.includes(body.type) || body.children?.length)
-        throw new Error("卡片内容不完整。");
+        throw new Error(m.error_incomplete_card());
       if (poem && (cards.length !== 1 || card.children.length !== 1 || body.type !== "TextBlock" || card.props.title))
-        throw new Error("请仅返回一个 TextBlock 诗句控件。");
+        throw new Error(m.error_poem_only());
       if (body.type === "TextBlock") {
         const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
         if (typeof props.text === "string" && looksLikeTextTable(props.text))
-          throw new Error("表格必须使用 Table 组件，不能用 TextBlock 输出 ASCII 或 Markdown 表格。");
+          throw new Error(m.error_table_ascii());
       }
       if (body.type === "Table") {
         const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
         if (Array.isArray(props.rows) && props.rows.length > 200) {
-          throw new Error(
-            `表格 ${key} 有 ${props.rows.length} 行，超过 200 行静态上限；大数据量请使用 AdvancedTable，data 只放 rowCount/seed，在 js 中程序化生成并用 TanStack Table 分页。`,
-          );
+          throw new Error(m.error_table_too_many({ key, count: props.rows.length }));
         }
         const parsed = catalog.data.components.Table.props.safeParse(props);
         if (!parsed.success)
-          throw new Error(`表格 ${key} 的 ${parsed.error.issues[0].path.join(".")} 无效：${parsed.error.issues[0].message}`);
+          throw new Error(m.error_table_schema({ key, path: parsed.error.issues[0].path.join("."), message: parsed.error.issues[0].message }));
         if (parsed.data.rows.some((row) => row.length !== parsed.data.columns.length))
-          throw new Error(`表格 ${key} 的每行数据长度应与 columns 一致。`);
+          throw new Error(m.error_table_columns({ key }));
       }
       if (body.type === "EChart") {
         const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
         const parsed = catalog.data.components.EChart.props.safeParse(props);
-        if (!parsed.success) throw new Error(`图表 ${key} 的 ${parsed.error.issues[0].path.join(".")} 无效，请提供 option 对象。`);
+        if (!parsed.success) throw new Error(m.error_chart_option({ key, path: parsed.error.issues[0].path.join(".") }));
         validateEChartPayload(parsed.data.option, key);
       }
       if (body.type === "AdvancedChart" || body.type === "AdvancedTable") {
@@ -302,9 +301,7 @@ function validateBoard(spec: Spec, prompt: string) {
         const component = body.type === "AdvancedTable" ? catalog.data.components.AdvancedTable : catalog.data.components.AdvancedChart;
         const parsed = component.props.safeParse(props);
         if (!parsed.success) {
-          throw new Error(
-            `高级控件 ${key} 的 ${parsed.error.issues[0].path.join(".")} 无效，请提供原生 html/css/js 三件套。`,
-          );
+          throw new Error(m.error_advanced_props({ key, path: parsed.error.issues[0].path.join(".") }));
         }
         validateAdvancedPayload(parsed.data.html, parsed.data.css, parsed.data.js, parsed.data.data, key);
       }
@@ -312,23 +309,23 @@ function validateBoard(spec: Spec, prompt: string) {
         const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
         const parsed = catalog.data.components.FlowCanvas.props.safeParse(props);
         if (!parsed.success)
-          throw new Error(`画布 ${key} 的 ${parsed.error.issues[0].path.join(".")} 无效，请提供 nodes 节点数组，每个节点包含 id、x、y、kind 和对应控件字段。`);
+          throw new Error(m.error_canvas_schema({ key, path: parsed.error.issues[0].path.join(".") }));
         const nodeIds = new Set<string>();
         for (const node of parsed.data.nodes) {
-          if (nodeIds.has(node.id)) throw new Error(`画布 ${key} 的节点 id「${node.id}」重复。`);
+          if (nodeIds.has(node.id)) throw new Error(m.error_canvas_duplicate_node({ key, id: node.id }));
           nodeIds.add(node.id);
           if (node.kind === "EChart") {
-            const label = `画布 ${key} 的图表节点 ${node.id}`;
+            const label = `${key} / ${node.id}`;
             if (node.mode === "advanced") validateAdvancedPayload(node.html, node.css, node.js, node.data, label);
             else validateEChartPayload(node.option, label);
           }
           if (node.kind === "Table" && node.rows.some((row) => row.length !== node.columns.length)) {
-            throw new Error(`画布 ${key} 的表格节点 ${node.id} 的每行数据长度应与 columns 一致。`);
+            throw new Error(m.error_canvas_table_columns({ key, node: node.id }));
           }
         }
         for (const edge of parsed.data.edges ?? []) {
           if (!nodeIds.has(edge.source) || !nodeIds.has(edge.target))
-            throw new Error(`画布 ${key} 的连线 ${edge.id} 引用了不存在的节点。`);
+            throw new Error(m.error_canvas_edge({ key, edge: edge.id }));
         }
       }
     }
@@ -336,7 +333,7 @@ function validateBoard(spec: Spec, prompt: string) {
   const checked = catalog.validate(spec);
   if (!checked.success) {
     const issue = checked.error?.issues[0];
-    throw new Error(`控件校验失败：${issue?.path.join(".") || "看板结构"}，${issue?.message ?? "请检查字段类型"}`);
+    throw new Error(m.error_widget_validation({ path: issue?.path.join(".") || m.error_board_structure(), message: issue?.message ?? m.error_check_fields() }));
   }
 }
 
@@ -449,15 +446,15 @@ class KanbanStore {
   }
 
   async generate(task: string, options: GenerateOptions = {}): Promise<GenerateResult> {
-    if (this.streaming) return { ok: false, error: "正在生成中，请稍候。" };
+    if (this.streaming) return { ok: false, error: m.error_generation_busy() };
     this.prompt = task;
     const prompt = task.trim();
     if (!prompt) {
-      this.error = "先写下生成需求。";
+      this.error = m.error_prompt_required();
       return { ok: false, error: this.error };
     }
     if (!this.config.model.trim() || (this.config.provider === "custom" && !this.config.baseURL.trim())) {
-      this.error = "先选择供应商和模型。";
+      this.error = m.error_provider_model_required();
       this.configOpen = true;
       return { ok: false, error: this.error };
     }
@@ -491,9 +488,7 @@ class KanbanStore {
             if (output.length > MAX_GENERATION_CHARS) {
               overflowed = true;
               controller.abort();
-              throw new Error(
-                "模型输出过长（超过 120000 字符），已中止生成。大数据量请只生成程序化代码（如 rowCount/seed），不要展开数据行。",
-              );
+              throw new Error(m.error_output_too_long());
             }
             const { result, newPatches } = compiler.push(chunk);
             if (!newPatches.length || !isSpec(result)) return;
@@ -535,10 +530,10 @@ class KanbanStore {
             else if (Array.isArray(value)) {
               for (const patch of value) compiler.push(JSON.stringify(patch) + "\n");
               raw = compiler.getResult();
-              if (!compiler.getPatches().length) throw new Error("没有可用的补丁。");
-            } else throw new Error("模型未返回有效的 JSONL 补丁。");
+              if (!compiler.getPatches().length) throw new Error(m.error_no_patches());
+            } else throw new Error(m.error_invalid_jsonl());
           }
-          if (!isSpec(raw)) throw new Error("看板缺少 root 或 elements。");
+          if (!isSpec(raw)) throw new Error(m.error_missing_root());
           finalSpec = normalizeBoard(raw);
           validateBoard(finalSpec, prompt);
         } catch (error) {
@@ -552,15 +547,15 @@ class KanbanStore {
         this.persist();
         return { ok: true, spec: finalSpec };
       }
-      return { ok: false, error: "生成失败" };
+      return { ok: false, error: m.error_generation_failed() };
     } catch (error) {
       this.spec = previous;
       if (overflowed) {
-        this.error = "模型输出过长，已中止生成。大数据量请只生成程序化代码（如 rowCount/seed），不要展开数据行。";
+        this.error = m.error_output_too_long_short();
         return { ok: false, error: this.error };
       }
-      if (controller.signal.aborted) return { ok: false, error: "已取消生成。" };
-      this.error = error instanceof Error ? error.message : "生成失败";
+      if (controller.signal.aborted) return { ok: false, error: m.error_cancelled() };
+      this.error = error instanceof Error ? error.message : m.error_generation_failed();
       return { ok: false, error: this.error };
     } finally {
       this.preview = null;

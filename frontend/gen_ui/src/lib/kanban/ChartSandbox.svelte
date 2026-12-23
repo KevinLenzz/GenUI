@@ -11,6 +11,7 @@
   import { readSharedPath, sharedData } from "../shared-data.svelte";
   import { theme } from "../theme.svelte";
   import { sandboxEmbeddedHtml } from "./sandbox-source";
+  import { m } from "$lib/paraglide/messages.js";
 
   type Props = {
     mode: "option" | "advanced";
@@ -145,7 +146,7 @@
     frame.contentWindow.postMessage({ type: "render", channel, id, ...result.payload }, "*");
     timer = setTimeout(() => {
       if (currentId !== id || status !== "loading") return;
-      errorMessage = "图表渲染超时，已终止沙箱";
+      errorMessage = m.chart_timeout();
       status = "error";
       blockedKey = result.key;
       sandboxReady = false;
@@ -208,7 +209,7 @@
     if (message.type === "render-error") {
       clearTimer();
       status = "error";
-      errorMessage = typeof message.message === "string" ? message.message : "高级图表渲染失败";
+      errorMessage = typeof message.message === "string" ? message.message : m.advanced_chart_render_failed();
     }
   }
 
@@ -258,7 +259,7 @@
       srcdoc={sandboxEmbeddedHtml ?? undefined}
       sandbox="allow-scripts"
       referrerpolicy="no-referrer"
-      title="图表沙箱"
+      title={m.chart_sandbox_title()}
       data-page-agent-ignore="true"
       class="block h-full w-full border-0 {status === 'error' ? 'invisible' : ''}"
       onload={onFrameLoad}
@@ -266,11 +267,11 @@
   {/key}
   {#if status === "loading"}
     <div class="absolute inset-0 flex items-center justify-center rounded-lg bg-muted/30 text-xs text-muted-foreground">
-      正在渲染图表…
+      {m.chart_rendering()}
     </div>
   {:else if status === "error"}
     <div class="absolute inset-0 flex items-center justify-center rounded-lg border border-destructive/20 bg-card/95 p-3 text-center text-xs text-destructive">
-      {errorMessage || "图表渲染失败"}
+      {errorMessage || m.chart_render_failed()}
     </div>
   {/if}
 </div>

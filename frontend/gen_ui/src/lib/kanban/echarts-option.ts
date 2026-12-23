@@ -1,3 +1,5 @@
+import { m } from "$lib/paraglide/messages.js";
+
 export const CHART_PALETTE = ["#337ea9", "#448361", "#d9730d", "#9065b0", "#0f7b6c"] as const;
 
 const MAX_JSON_LENGTH = 200_000;
@@ -97,21 +99,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 function cleanValue(value: unknown, depth: number): { ok: true; value: unknown } | { ok: false; error: string } {
-  if (depth > MAX_DEPTH) return { ok: false, error: "option 嵌套层级过深" };
+  if (depth > MAX_DEPTH) return { ok: false, error: m.option_depth_too_deep() };
   if (typeof value === "string") {
-    if (value.length > MAX_STRING_LENGTH) return { ok: false, error: "option 字符串过长" };
+    if (value.length > MAX_STRING_LENGTH) return { ok: false, error: m.option_string_too_long() };
     if (/^\s*(?:https?:)?\/\//i.test(value) || /^\s*image:\/\//i.test(value)) {
-      return { ok: false, error: "option 不允许引用外部 URL 或图片资源" };
+      return { ok: false, error: m.option_external_url() };
     }
     return { ok: true, value };
   }
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) return { ok: false, error: "option 包含非法数字" };
+    if (!Number.isFinite(value)) return { ok: false, error: m.option_invalid_number() };
     return { ok: true, value };
   }
   if (typeof value === "boolean" || value === null) return { ok: true, value };
   if (Array.isArray(value)) {
-    if (value.length > MAX_ARRAY_LENGTH) return { ok: false, error: "option 数组过长" };
+    if (value.length > MAX_ARRAY_LENGTH) return { ok: false, error: m.option_array_too_long() };
     const result: unknown[] = [];
     for (const item of value) {
       const cleaned = cleanValue(item, depth + 1);
@@ -123,7 +125,7 @@ function cleanValue(value: unknown, depth: number): { ok: true; value: unknown }
   if (isPlainObject(value)) {
     const result: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
-      if (FORBIDDEN_KEYS.has(key)) return { ok: false, error: `option 包含被禁止的字段 ${key}` };
+      if (FORBIDDEN_KEYS.has(key)) return { ok: false, error: m.option_forbidden_key({ key }) };
       if (REMOVED_STYLE_KEYS.has(key)) continue;
       const cleaned = cleanValue(item, depth + 1);
       if (!cleaned.ok) return cleaned;
@@ -131,23 +133,23 @@ function cleanValue(value: unknown, depth: number): { ok: true; value: unknown }
     }
     return { ok: true, value: result };
   }
-  return { ok: false, error: "option 只能包含 JSON 数据" };
+  return { ok: false, error: m.option_only_json() };
 }
 
 export function sanitizeEChartsOption(input: unknown, palette: readonly string[] = CHART_PALETTE): SanitizeResult {
-  if (!isPlainObject(input)) return { ok: false, error: "option 必须是 JSON 对象" };
+  if (!isPlainObject(input)) return { ok: false, error: m.option_must_be_object() };
   let size = 0;
   try {
     size = JSON.stringify(input).length;
   } catch {
-    return { ok: false, error: "option 无法序列化" };
+    return { ok: false, error: m.option_serialize_failed() };
   }
-  if (size > MAX_JSON_LENGTH) return { ok: false, error: "option 数据过大" };
+  if (size > MAX_JSON_LENGTH) return { ok: false, error: m.option_too_large() };
 
   for (const key of Object.keys(input)) {
     if (REMOVED_STYLE_KEYS.has(key)) continue;
     if (!ALLOWED_TOP_KEYS.has(key)) {
-      return { ok: false, error: `option 包含不允许的顶层字段 ${key}` };
+      return { ok: false, error: m.option_top_key_not_allowed({ key }) };
     }
   }
 
@@ -157,13 +159,13 @@ export function sanitizeEChartsOption(input: unknown, palette: readonly string[]
 
   const rawSeries = option.series;
   const seriesList = Array.isArray(rawSeries) ? rawSeries : isPlainObject(rawSeries) ? [rawSeries] : [];
-  if (!seriesList.length) return { ok: false, error: "option 缺少非空的 series 数组" };
+  if (!seriesList.length) return { ok: false, error: m.option_series_required() };
   for (const item of seriesList) {
     if (!isPlainObject(item) || typeof item.type !== "string") {
-      return { ok: false, error: "option.series 的每一项都需要字符串 type" };
+      return { ok: false, error: m.option_series_type_required() };
     }
     if (!ALLOWED_SERIES_TYPES.has(item.type)) {
-      return { ok: false, error: `option.series 不支持类型 ${item.type}` };
+      return { ok: false, error: m.option_series_type_unsupported({ type: item.type }) };
     }
   }
 
@@ -180,18 +182,18 @@ export function sanitizeEChartsOption(input: unknown, palette: readonly string[]
 }
 
 function cleanJson(value: unknown, depth: number): { ok: true; value: unknown } | { ok: false; error: string } {
-  if (depth > MAX_DEPTH) return { ok: false, error: "data 嵌套层级过深" };
+  if (depth > MAX_DEPTH) return { ok: false, error: m.data_depth_too_deep() };
   if (typeof value === "string") {
-    if (value.length > MAX_STRING_LENGTH) return { ok: false, error: "data 字符串过长" };
+    if (value.length > MAX_STRING_LENGTH) return { ok: false, error: m.data_string_too_long() };
     return { ok: true, value };
   }
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) return { ok: false, error: "data 包含非法数字" };
+    if (!Number.isFinite(value)) return { ok: false, error: m.data_invalid_number() };
     return { ok: true, value };
   }
   if (typeof value === "boolean" || value === null) return { ok: true, value };
   if (Array.isArray(value)) {
-    if (value.length > MAX_ARRAY_LENGTH) return { ok: false, error: "data 数组过长" };
+    if (value.length > MAX_ARRAY_LENGTH) return { ok: false, error: m.data_array_too_long() };
     const result: unknown[] = [];
     for (const item of value) {
       const cleaned = cleanJson(item, depth + 1);
@@ -204,7 +206,7 @@ function cleanJson(value: unknown, depth: number): { ok: true; value: unknown } 
     const result: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
       if (key === "__proto__" || key === "constructor" || key === "prototype") {
-        return { ok: false, error: "data 包含禁止的字段名" };
+        return { ok: false, error: m.data_forbidden_key() };
       }
       const cleaned = cleanJson(item, depth + 1);
       if (!cleaned.ok) return cleaned;
@@ -212,16 +214,16 @@ function cleanJson(value: unknown, depth: number): { ok: true; value: unknown } 
     }
     return { ok: true, value: result };
   }
-  return { ok: false, error: "data 只能包含 JSON 数据" };
+  return { ok: false, error: m.data_only_json() };
 }
 
 export function sanitizeEChartsData(input: unknown): SanitizeResult {
   if (input === null || input === undefined) return { ok: true, option: {} };
-  if (!isPlainObject(input)) return { ok: false, error: "data 必须是 JSON 对象" };
+  if (!isPlainObject(input)) return { ok: false, error: m.data_must_be_object() };
   try {
-    if (JSON.stringify(input).length > 100_000) return { ok: false, error: "data 数据过大（大数据请在 js 中程序化生成，不要内联全部行）" };
+    if (JSON.stringify(input).length > 100_000) return { ok: false, error: m.data_too_large() };
   } catch {
-    return { ok: false, error: "data 无法序列化" };
+    return { ok: false, error: m.data_serialize_failed() };
   }
   const cleaned = cleanJson(input, 0);
   if (!cleaned.ok) return cleaned;
@@ -247,35 +249,35 @@ const FORBIDDEN_JS_PATTERNS: Array<[RegExp, string]> = [
 ];
 
 export function validateAdvancedChartHtml(html: unknown): string | null {
-  if (typeof html !== "string" || !html.trim()) return "高级图表需要非空的 html";
-  if (html.length > 30_000) return "高级图表 html 过长（最多 30000 字符）";
+  if (typeof html !== "string" || !html.trim()) return m.adv_html_required();
+  if (html.length > 30_000) return m.adv_html_too_long();
   if (/<(?:script|iframe|object|embed)\b/i.test(html)) {
-    return "高级图表 html 不能包含 script/iframe/object/embed 标签，交互脚本请写入 js";
+    return m.adv_html_forbidden_tag();
   }
   if (/<[^>]*\son[a-z]+\s*=/i.test(html)) {
-    return "高级图表 html 不要写内联事件处理器，请在 js 中绑定事件";
+    return m.adv_html_inline_handler();
   }
   if (/\b(?:href|src)\s*=\s*["']\s*(?:javascript:|(?:https?:)?\/\/)/i.test(html)) {
-    return "高级图表 html 不允许外部 URL 或 javascript: 链接";
+    return m.adv_html_external_link();
   }
   return null;
 }
 
 export function validateAdvancedChartCss(css: unknown): string | null {
   if (css === null || css === undefined) return null;
-  if (typeof css !== "string") return "高级图表 css 必须是字符串";
-  if (css.length > 20_000) return "高级图表 css 过长（最多 20000 字符）";
-  if (/@import\b/i.test(css)) return "高级图表 css 不允许 @import 外部样式";
-  if (/url\(\s*["']?\s*(?:https?:)?\/\//i.test(css)) return "高级图表 css 不允许引用外部 URL 资源";
+  if (typeof css !== "string") return m.adv_css_type();
+  if (css.length > 20_000) return m.adv_css_too_long();
+  if (/@import\b/i.test(css)) return m.adv_css_import();
+  if (/url\(\s*["']?\s*(?:https?:)?\/\//i.test(css)) return m.adv_css_external();
   return null;
 }
 
 export function validateAdvancedChartJs(js: unknown): string | null {
   if (js === null || js === undefined) return null;
-  if (typeof js !== "string") return "高级图表 js 必须是字符串";
-  if (js.length > 30_000) return "高级图表 js 过长（最多 30000 字符）";
+  if (typeof js !== "string") return m.adv_js_type();
+  if (js.length > 30_000) return m.adv_js_too_long();
   for (const [pattern, label] of FORBIDDEN_JS_PATTERNS) {
-    if (pattern.test(js)) return `高级图表 js 不允许访问 ${label}`;
+    if (pattern.test(js)) return m.adv_js_forbidden({ label });
   }
   return null;
 }

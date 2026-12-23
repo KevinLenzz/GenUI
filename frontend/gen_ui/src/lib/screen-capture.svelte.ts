@@ -1,3 +1,5 @@
+import { m } from "$lib/paraglide/messages.js";
+
 export type ScreenFrame = {
   data: string;
   mimeType: string;
@@ -16,7 +18,7 @@ class ScreenCapture {
     this.error = null;
     if (this.active) return;
     if (!navigator.mediaDevices || typeof navigator.mediaDevices.getDisplayMedia !== "function") {
-      throw new Error("当前浏览器不支持屏幕捕获，请使用桌面版 Chrome/Edge 并通过 localhost 或 HTTPS 访问。");
+      throw new Error(m.vision_not_supported());
     }
 
     const constraints = {

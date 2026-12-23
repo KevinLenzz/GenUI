@@ -2,6 +2,8 @@ import { completeSimple, streamSimple, type Context, type JsonObject, type Messa
 import { z } from "zod";
 import { resolveModel, type PiSelection } from "./pi-models";
 import { screenCapture, type ScreenFrame } from "./screen-capture.svelte";
+import { m } from "$lib/paraglide/messages.js";
+import { getLocale } from "$lib/paraglide/runtime.js";
 
 type PageTool = {
   description?: string;
@@ -100,7 +102,7 @@ function createDeadline(parent: AbortSignal | undefined, ms: number) {
 }
 
 function timeoutError(label: string, ms: number): Error {
-  return new Error(`${label}（${Math.round(ms / 1000)} 秒）。请检查网络/代理连接后重试。`);
+  return new Error(m.error_timeout({ label, seconds: Math.round(ms / 1000) }));
 }
 
 async function withDeadline<T>(
@@ -252,15 +254,15 @@ function resolveToolCall(
       const parsed = target.inputSchema.safeParse(wrapped);
       if (parsed.success) return { name: targetName, args: parsed.data };
     }
-    throw new MalformedToolCallError("模型返回了无效的工具调用参数，请重试。");
+    throw new MalformedToolCallError(m.tool_call_invalid_params());
   }
 
   const text = result.content
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("")
     .trim();
-  if (!text) throw new MalformedToolCallError("模型没有返回工具调用或文本，请重试。");
-  if (!targetName || !target) throw new Error("模型没有返回工具调用");
+  if (!text) throw new MalformedToolCallError(m.tool_call_empty());
+  if (!targetName || !target) throw new Error(m.tool_call_missing());
 
   let candidate: unknown = null;
   try {
@@ -279,21 +281,21 @@ function resolveToolCall(
     const parsed = target.inputSchema.safeParse(candidate);
     if (parsed.success) return { name: targetName, args: parsed.data };
     if (/<AgentOutput|<action\b|<function\s*=/i.test(text)) {
-      throw new MalformedToolCallError("模型返回了无法解析的工具调用格式，请重试。");
+      throw new MalformedToolCallError(m.tool_call_unparseable());
     }
   }
 
   if (/<AgentOutput|<action\b|<function\s*=/i.test(text)) {
-    throw new MalformedToolCallError("模型返回了无法解析的工具调用格式，请重试。");
+    throw new MalformedToolCallError(m.tool_call_unparseable());
   }
   const fallback = {
-    evaluation_previous_goal: "模型以文本回复结束了任务。",
+    evaluation_previous_goal: m.tool_call_text_done(),
     memory: "",
     next_goal: "",
     action: { done: { text, success: true } },
   };
   const parsed = target.inputSchema.safeParse(fallback);
-  if (!parsed.success) throw new Error("模型没有返回工具调用");
+  if (!parsed.success) throw new Error(m.tool_call_missing());
   return { name: targetName, args: parsed.data };
 }
 
@@ -304,9 +306,9 @@ export function createPiLlmClient(selection: PiSelection): PageLlmClient {
       let frame: ScreenFrame | null = null;
       if (screenCapture.active) {
         frame = await screenCapture.capture();
-        if (!frame) throw new Error("屏幕捕获尚未就绪，请关闭视觉后重新开启。");
+        if (!frame) throw new Error(m.vision_not_ready());
         if (!model.input.includes("image")) {
-          throw new Error(`当前模型 ${model.name || model.id} 不支持图片输入，请切换到支持视觉的模型，或关闭视觉捕获。`);
+          throw new Error(m.vision_model_no_image({ model: model.name || model.id }));
         }
       }
       const chosen = options?.toolChoiceName;
@@ -322,10 +324,10 @@ export function createPiLlmClient(selection: PiSelection): PageLlmClient {
                 {
                   role: "user",
                   content:
-                    "上一次回复不是有效的 AgentOutput 工具调用。请直接调用 AgentOutput 工具返回动作，不要输出 XML 标签、Markdown 或解释文本。",
+                    m.tool_call_retry_prompt(),
                 },
               ];
-        const result = await withDeadline(abortSignal, PAGE_AGENT_TIMEOUT_MS, "页面控制模型响应超时", (signal) =>
+        const result = await withDeadline(abortSignal, PAGE_AGENT_TIMEOUT_MS, m.timeout_page_control(), (signal) =>
           completeSimple(
             model,
             { ...toContext(requestMessages, frame), tools: toPiTools(selected) },
@@ -341,12 +343,12 @@ export function createPiLlmClient(selection: PiSelection): PageLlmClient {
         );
         if (result.stopReason === "aborted") throw new DOMException("Aborted", "AbortError");
         if (result.stopReason === "error") throw new Error(cleanConnectionError(result.errorMessage, model, selection));
-        if (result.stopReason === "length") throw new Error("响应被截断");
+        if (result.stopReason === "length") throw new Error(m.response_truncated());
 
         try {
           const resolved = resolveToolCall(result, tools, chosen);
           const tool = tools[resolved.name];
-          if (!tool) throw new Error(`没有名为 ${resolved.name} 的工具`);
+          if (!tool) throw new Error(m.tool_call_unknown({ name: resolved.name }));
           const parsed = tool.inputSchema.safeParse(resolved.args);
           if (!parsed.success) throw new Error(z.prettifyError(parsed.error));
           return {
@@ -365,7 +367,7 @@ export function createPiLlmClient(selection: PiSelection): PageLlmClient {
           throw error;
         }
       }
-      throw new Error("模型没有返回有效工具调用");
+      throw new Error(m.tool_call_no_valid());
     },
   };
 }
@@ -379,7 +381,7 @@ export async function completePiText(
 ): Promise<string> {
   const model = requireModel(selection);
   const timeout = maxTokens <= 16 ? CLASSIFY_TIMEOUT_MS : COMPLETE_TIMEOUT_MS;
-  const result = await withDeadline(signal, timeout, "模型回复超时", (deadlineSignal) =>
+  const result = await withDeadline(signal, timeout, m.timeout_model_reply(), (deadlineSignal) =>
     completeSimple(
       model,
       {
@@ -400,14 +402,14 @@ export async function completePiText(
     .flatMap((block) => (block.type === "text" ? [block.text] : []))
     .join("")
     .trim();
-  if (!text) throw new Error("模型没有返回文字");
+  if (!text) throw new Error(m.model_no_text());
   return text;
 }
 
 export async function testPiConnection(selection: PiSelection, signal?: AbortSignal): Promise<void> {
-  if (selection.provider !== "custom" && !selection.apiKey.trim()) throw new Error("先填写 API Key。");
+  if (selection.provider !== "custom" && !selection.apiKey.trim()) throw new Error(m.api_key_required());
   const model = requireModel(selection);
-  const result = await withDeadline(signal, TEST_TIMEOUT_MS, "连接测试超时", (deadlineSignal) =>
+  const result = await withDeadline(signal, TEST_TIMEOUT_MS, m.timeout_connection_test(), (deadlineSignal) =>
     completeSimple(
       model,
       { messages: [{ role: "user", content: "Reply with ok.", timestamp: Date.now() }] },
@@ -430,16 +432,16 @@ function cleanConnectionError(
 ): string {
   const text = message?.replace(/^Connection error\.:\s*/i, "").trim() ?? "";
   if (/Error in input stream|premature close|terminated/i.test(text)) {
-    return "模型响应流中断，可能是网络或代理连接不稳定，请重试。";
+    return m.connection_stream_interrupted();
   }
   if (!text || /NetworkError|Failed to fetch|Load failed|CORS|跨源|状态码 \(null\)/i.test(text)) {
     const proxyURL = selection?.proxyURL?.trim();
     if (proxyURL) {
-      return `无法连接代理服务 ${proxyURL}。请确认 FastAPI 后端已启动且代理地址填写正确。`;
+      return m.connection_proxy_failed({ url: proxyURL });
     }
-    const endpoint = model?.baseUrl ? ` ${model.baseUrl}` : "该接口";
-    const origin = typeof window !== "undefined" ? ` ${window.location.origin}` : "当前页面";
-    return `浏览器未能完成对${endpoint}的请求，可能是跨源请求（CORS）被拦截。请允许${origin}跨源访问该接口，或在模型配置中填写 FastAPI 代理地址。`;
+    const endpoint = model?.baseUrl ? ` ${model.baseUrl}` : getLocale() === "en" ? "this endpoint" : "该接口";
+    const origin = typeof window !== "undefined" ? ` ${window.location.origin}` : getLocale() === "en" ? "the current page" : "当前页面";
+    return m.connection_cors({ endpoint, origin });
   }
   return text;
 }
@@ -490,16 +492,16 @@ export async function streamPiText(
       if (event.type === "text_delta") onText(event.delta);
       else if (event.type === "thinking_delta") onThinking?.(event.delta);
       if (event.type === "error") {
-        if (maxTimedOut) throw new Error("模型长时间未完成生成（90 秒），已中止。请简化需求或关闭思考强度后重试。");
-        if (idleTimedOut) throw timeoutMessage("模型响应超时", STREAM_IDLE_TIMEOUT_MS);
+        if (maxTimedOut) throw new Error(m.timeout_generation());
+        if (idleTimedOut) throw timeoutMessage(m.timeout_model_response(), STREAM_IDLE_TIMEOUT_MS);
         throw new Error(cleanConnectionError(event.error.errorMessage, model, selection));
       }
     }
-    if (maxTimedOut) throw new Error("模型长时间未完成生成（90 秒），已中止。请简化需求或关闭思考强度后重试。");
-    if (idleTimedOut) throw timeoutMessage("模型响应超时", STREAM_IDLE_TIMEOUT_MS);
+    if (maxTimedOut) throw new Error(m.timeout_generation());
+    if (idleTimedOut) throw timeoutMessage(m.timeout_model_response(), STREAM_IDLE_TIMEOUT_MS);
   } catch (error) {
-    if (maxTimedOut) throw new Error("模型长时间未完成生成（90 秒），已中止。请简化需求或关闭思考强度后重试。");
-    if (idleTimedOut) throw timeoutMessage("模型响应超时", STREAM_IDLE_TIMEOUT_MS);
+    if (maxTimedOut) throw new Error(m.timeout_generation());
+    if (idleTimedOut) throw timeoutMessage(m.timeout_model_response(), STREAM_IDLE_TIMEOUT_MS);
     throw error;
   } finally {
     clearTimeout(idleTimer);
@@ -510,8 +512,8 @@ export async function streamPiText(
 
 function requireModel(selection: PiSelection) {
   const model = resolveModel(selection);
-  if (!model) throw new Error("还没有选择可用模型");
-  if (selection.provider === "custom" && !selection.baseURL.trim()) throw new Error("自定义供应商需要填写接口地址");
+  if (!model) throw new Error(m.no_model_selected());
+  if (selection.provider === "custom" && !selection.baseURL.trim()) throw new Error(m.custom_provider_needs_url());
   return model;
 }
 
