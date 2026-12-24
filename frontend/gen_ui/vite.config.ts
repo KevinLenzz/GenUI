@@ -35,8 +35,24 @@ function buildInlineSandboxHtml(): string {
       return `<script>\n${escapeInlineScript(js)}\n</script>`
     },
   )
-  if (/\/vendor\//.test(html)) {
-    throw new Error('Single-file sandbox still contains /vendor/ references')
+  html = html.replace(
+    /<script\s+type="text\/plain"\s+data-vendor-src="(\/vendor\/[^"]+)"\s*><\/script>/g,
+    (_match, srcPath: string) => {
+      const file = srcPath.replace(/^\/vendor\//, '')
+      const js = readFileSync(resolve(root, 'public/vendor', file), 'utf8')
+      return `<script type="text/plain" data-vendor-src="${srcPath}">\n${escapeInlineScript(js)}\n</script>`
+    },
+  )
+  html = html.replace(
+    /<script\s+type="text\/plain"\s+data-vendor-css="(\/vendor\/[^"]+)"\s*><\/script>/g,
+    (_match, cssPath: string) => {
+      const file = cssPath.replace(/^\/vendor\//, '')
+      const css = readFileSync(resolve(root, 'public/vendor', file), 'utf8')
+      return `<script type="text/plain" data-vendor-css="${cssPath}">\n${escapeInlineScript(css)}\n</script>`
+    },
+  )
+  if (/<script[^>]+\ssrc="\/vendor\//.test(html) || /<link[^>]+\shref="\/vendor\//.test(html)) {
+    throw new Error('Single-file sandbox still contains an eager /vendor/ reference')
   }
   return html
 }

@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src 'none'; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none';"
+      content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src data: blob:; connect-src 'none'; font-src 'self' data:; media-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none';"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Chart Sandbox</title>
@@ -83,6 +83,11 @@
     <script src="/vendor/tanstack-table.min.js"></script>
     <script src="/vendor/aframe.min.js"></script>
     <script src="/vendor/basecoat-all.min.js"></script>
+    <!-- Lazy vendor placeholders: empty in normal builds (loaded from /vendor/), inlined in standalone single-file builds. -->
+    <script type="text/plain" data-vendor-css="/vendor/katex.min.css"></script>
+    <script type="text/plain" data-vendor-src="/vendor/katex.min.js"></script>
+    <script type="text/plain" data-vendor-css="/vendor/cherry-markdown.min.css"></script>
+    <script type="text/plain" data-vendor-src="/vendor/cherry-markdown.min.js"></script>
     <script>
       (function () {
         var SANDBOX_DOC_ID = window.crypto && typeof window.crypto.randomUUID === "function"
@@ -99,6 +104,41 @@
         var sharedListeners = [];
         var DEFAULT_PALETTE = ["#337ea9", "#448361", "#d9730d", "#9065b0", "#0f7b6c"];
         var currentTheme = { id: "default", vars: {} };
+
+        // Third-party libraries (e.g. Cherry Markdown) may touch browser storage. In an opaque-origin
+        // sandbox the real Storage getters throw and generated JS is validated to not use them, so
+        // provide an isolated in-memory shim that never touches host data.
+        function createMemoryStorage() {
+          var data = Object.create(null);
+          return {
+            getItem: function (key) {
+              var name = String(key);
+              return Object.prototype.hasOwnProperty.call(data, name) ? data[name] : null;
+            },
+            setItem: function (key, value) {
+              data[String(key)] = String(value);
+            },
+            removeItem: function (key) {
+              delete data[String(key)];
+            },
+            clear: function () {
+              data = Object.create(null);
+            },
+            key: function (index) {
+              var keys = Object.keys(data);
+              return index >= 0 && index < keys.length ? keys[index] : null;
+            },
+            get length() {
+              return Object.keys(data).length;
+            },
+          };
+        }
+        try {
+          Object.defineProperty(window, "localStorage", { configurable: true, get: function () { return window.__genuiLocalStorage || (window.__genuiLocalStorage = createMemoryStorage()); } });
+          Object.defineProperty(window, "sessionStorage", { configurable: true, get: function () { return window.__genuiSessionStorage || (window.__genuiSessionStorage = createMemoryStorage()); } });
+        } catch (error) {
+          console.warn("[chart-sandbox] memory storage shim failed", error);
+        }
 
         if (!window.echarts) {
           window.parent.postMessage({ type: "render-error", message: "ECharts 未加载" }, "*");
@@ -411,7 +451,143 @@
           if (root) root.innerHTML = "";
         }
 
-        function handleRender(message) {
+        var vendorPromises = {};
+        var renderToken = 0;
+
+        var CHERRY_THEME_BRIDGE_CSS = [
+          ".cherry,.cherry.theme__default,.cherry.theme__dark,.cherry.theme__gray,.cherry.theme__abyss,.cherry.theme__green,.cherry.theme__red,.cherry.theme__violet,.cherry.theme__blue{",
+          "--primary-color:var(--primary)!important;",
+          "--secondary-color:var(--secondary)!important;",
+          "--base-font-color:var(--foreground)!important;",
+          "--base-sub-font-color:var(--muted-foreground)!important;",
+          "--base-border-color:var(--border)!important;",
+          "--base-editor-bg:var(--card)!important;",
+          "--base-previewer-bg:var(--card)!important;",
+          "--toolbar-bg:var(--card)!important;",
+          "--toolbar-border:var(--border)!important;",
+          "--toolbar-split-color:var(--border)!important;",
+          "--toolbar-btn-color:var(--foreground)!important;",
+          "--toolbar-btn-hover-color:var(--primary)!important;",
+          "--toolbar-btn-hover-bg:var(--accent)!important;",
+          "--toolbar-btn-active-bg:var(--accent)!important;",
+          "--dropdown-bg:var(--popover)!important;",
+          "--dropdown-border:var(--border)!important;",
+          "--dropdown-item-color:var(--popover-foreground)!important;",
+          "--dropdown-item-hover-bg:var(--accent)!important;",
+          "--dropdown-item-hover-color:var(--accent-foreground)!important;",
+          "--dropdown-item-active-bg:var(--accent)!important;",
+          "--dropdown-item-active-color:var(--accent-foreground)!important;",
+          "--md-text-color:var(--foreground)!important;",
+          "--md-paragraph-color:var(--foreground)!important;",
+          "--md-heading-color:var(--foreground)!important;",
+          "--md-link-color:var(--primary)!important;",
+          "--md-link-hover-color:var(--primary)!important;",
+          "--md-hr-border:var(--border)!important;",
+          "--md-table-border:var(--border)!important;",
+          "--md-inline-code-bg:var(--muted)!important;",
+          "--md-inline-code-color:var(--foreground)!important;",
+          "--md-blockquote-bg:var(--muted)!important;",
+          "--md-blockquote-border:var(--border)!important;",
+          "--md-blockquote-color:var(--muted-foreground)!important;",
+          "--md-toc-bg:var(--card)!important;",
+          "--md-toc-border-color:var(--border)!important;",
+          "--md-toc-title-color:var(--foreground)!important;",
+          "--md-toc-link-color:var(--foreground)!important;",
+          "--md-toc-link-hover-bg:var(--accent)!important;",
+          "--md-paragraph-highlight-line-bg:var(--muted)!important;",
+          "--editor-header-color:var(--primary)!important;",
+          "--editor-active-line-bg:var(--muted)!important;",
+          "--editor-cursor-color:var(--primary)!important;",
+          "--editor-selection-bg:color-mix(in srgb,var(--primary) 22%,transparent)!important;",
+          "--editor-line-number-color:var(--muted-foreground)!important;",
+          "--mermaid-container-border:var(--border)!important;",
+          "--bubble-bg:var(--popover)!important;",
+          "--bubble-border:var(--border)!important;",
+          "--bubble-shadow:0 6px 20px color-mix(in srgb,var(--foreground) 12%,transparent)!important;",
+          "--alert-note-bg:color-mix(in srgb,var(--primary) 10%,var(--card))!important;",
+          "--alert-tip-bg:color-mix(in srgb,var(--chart-2,var(--primary)) 12%,var(--card))!important;",
+          "--alert-important-bg:color-mix(in srgb,var(--chart-4,var(--primary)) 12%,var(--card))!important;",
+          "--alert-warning-bg:color-mix(in srgb,var(--chart-3,var(--primary)) 12%,var(--card))!important;",
+          "--alert-caution-bg:color-mix(in srgb,var(--destructive) 12%,var(--card))!important;",
+          "}",
+        ].join("");
+
+        function loadVendorStyle(id, href) {
+          if (vendorPromises[id]) return vendorPromises[id];
+          vendorPromises[id] = new Promise(function (resolve, reject) {
+            var inline = document.querySelector('script[type="text/plain"][data-vendor-css="' + href + '"]');
+            if (inline && inline.textContent && inline.textContent.trim()) {
+              var style = document.createElement("style");
+              style.setAttribute("data-vendor", id);
+              style.textContent = inline.textContent;
+              document.head.appendChild(style);
+              resolve();
+              return;
+            }
+            var link = document.createElement("link");
+            link.rel = "stylesheet";
+            link.href = href;
+            link.setAttribute("data-vendor", id);
+            link.onload = function () { resolve(); };
+            link.onerror = function () { reject(new Error("样式加载失败 " + href)); };
+            document.head.appendChild(link);
+          });
+          return vendorPromises[id];
+        }
+
+        function loadVendorScript(id, src) {
+          if (vendorPromises[id]) return vendorPromises[id];
+          vendorPromises[id] = new Promise(function (resolve, reject) {
+            var inline = document.querySelector('script[type="text/plain"][data-vendor-src="' + src + '"]');
+            if (inline && inline.textContent && inline.textContent.trim()) {
+              var inlineScript = document.createElement("script");
+              inlineScript.setAttribute("data-vendor", id);
+              inlineScript.textContent = inline.textContent;
+              document.head.appendChild(inlineScript);
+              resolve();
+              return;
+            }
+            var script = document.createElement("script");
+            script.src = src;
+            script.async = false;
+            script.setAttribute("data-vendor", id);
+            script.onload = function () { resolve(); };
+            script.onerror = function () { reject(new Error("脚本加载失败 " + src)); };
+            document.head.appendChild(script);
+          });
+          return vendorPromises[id];
+        }
+
+        function needsCherryAssets(html, css, js) {
+          return /\bCherry\b|cherry-markdown|data-cherry|cherry-theme/i.test([html, css, js].join("\n"));
+        }
+
+        function loadCherryMarkdown() {
+          if (vendorPromises.cherryAll) return vendorPromises.cherryAll;
+          vendorPromises.cherryAll = Promise.all([
+            loadVendorStyle("katex-css", "/vendor/katex.min.css"),
+            loadVendorScript("katex-js", "/vendor/katex.min.js"),
+          ])
+            .then(function () {
+              return Promise.all([
+                loadVendorStyle("cherry-css", "/vendor/cherry-markdown.min.css"),
+                loadVendorScript("cherry-js", "/vendor/cherry-markdown.min.js"),
+              ]);
+            })
+            .then(function () {
+              if (!window.Cherry) throw new Error("Cherry Markdown 未加载");
+              if (!document.querySelector('style[data-vendor="cherry-theme-bridge"]')) {
+                var bridge = document.createElement("style");
+                bridge.setAttribute("data-vendor", "cherry-theme-bridge");
+                bridge.textContent = CHERRY_THEME_BRIDGE_CSS;
+                document.head.appendChild(bridge);
+              }
+            });
+          return vendorPromises.cherryAll;
+        }
+
+        async function handleRender(message) {
+          var token = ++renderToken;
           if (message.theme) applyTheme(message.theme);
           currentChannel = message.channel || null;
           currentId = message.id || null;
@@ -435,6 +611,10 @@
             }
             var css = typeof message.css === "string" ? message.css : "";
             var js = typeof message.js === "string" ? message.js : "";
+            if (needsCherryAssets(html, css, js)) {
+              await loadCherryMarkdown();
+              if (token !== renderToken) return;
+            }
             if (css) {
               currentStyle = document.createElement("style");
               currentStyle.setAttribute("data-genui-style", "true");
@@ -502,12 +682,12 @@
           if (message.type !== "render") return;
           currentChannel = message.channel || null;
           currentId = message.id || null;
-          try {
-            handleRender(message);
-          } catch (error) {
+          var renderChannel = message.channel || null;
+          var renderId = message.id || null;
+          handleRender(message).catch(function (error) {
             var text = error instanceof Error ? error.message : String(error);
-            reply({ type: "render-error", channel: currentChannel, id: currentId, message: text });
-          }
+            reply({ type: "render-error", channel: renderChannel, id: renderId, message: text });
+          });
         });
 
         if (typeof ResizeObserver !== "undefined") {
