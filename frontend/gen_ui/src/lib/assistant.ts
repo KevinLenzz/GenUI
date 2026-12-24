@@ -112,31 +112,6 @@ export async function classifyIntent(
   }
 }
 
-function boardSummary(): string {
-  const spec = kanban.spec;
-  if (!spec) return "";
-  const parts: string[] = [];
-  for (const element of Object.values(spec.elements)) {
-    if (element.type === "DashboardCard") {
-      const title = typeof element.props?.title === "string" ? element.props.title.trim() : "";
-      if (title) parts.push(`卡片「${title}」`);
-    } else if (element.type === "FlowCanvas") {
-      const nodes = Array.isArray((element.props as Record<string, unknown>)?.nodes)
-        ? ((element.props as Record<string, unknown>).nodes as Array<Record<string, unknown>>)
-        : [];
-      const names = nodes.map((node, index) => {
-        const title = typeof node.title === "string" ? node.title.trim() : "";
-        if (title) return title;
-        if (typeof node.label === "string" && node.label.trim()) return node.label.trim();
-        if (typeof node.text === "string" && node.text.trim()) return node.text.trim().slice(0, 16);
-        return `节点${index + 1}`;
-      });
-      parts.push(`无限画布（共 ${nodes.length} 个节点：${names.join("、") || "无"}）`);
-    }
-  }
-  return parts.length ? `当前看板内容：${parts.join("；")}。` : "";
-}
-
 export async function replyInChat(
   selection: PiSelection,
   text: string,
@@ -145,19 +120,16 @@ export async function replyInChat(
 ): Promise<string> {
   const english = getLocale() === "en";
   const period = periodLabel(kanban.period);
-  const summary = boardSummary();
   const system = english
     ? [
         "You are the assistant on this generative dashboard page. Answer briefly in English. Output chat only; never output JSON, widget specs, or patches.",
-        "You can only chat. You cannot add, create, modify, move, hide, close, or delete cards, widgets, canvas nodes, or 3D models. Never claim that you performed any of those actions. Only describe items that actually exist in the current board summary below.",
-        "Answer greetings, questions, explanations, location questions, and feedback directly using the board summary. If the user asks for a widget/content change, say you have not changed anything and ask them to submit the change request as a widget generation request.",
-        `The current time range is ${period}, and ${kanban.spec ? "a dashboard already exists" : "there is no dashboard yet"}.${summary ? `\n${summary}` : ""}`,
+        "Answer greetings, questions, explanations, and feedback directly. Only when the user explicitly asks to generate or edit widgets should you suggest describing the specific widget.",
+        `The current time range is ${period}, and ${kanban.spec ? "a dashboard already exists" : "there is no dashboard yet"}.`,
       ].join("\n")
     : [
         "你是这个生成式看板页面里的助手。用中文简短回答，只输出对话，不要输出 JSON、控件规格或补丁。",
-        "你只能进行文字对话，不能添加、创建、修改、移动、隐藏、关闭或删除任何卡片、控件、画布节点或三维模型。绝对不要声称你已经添加、生成、移动或修改了任何东西，也不要编造不存在的节点；只能描述下面当前看板摘要中真实存在的内容。",
-        "普通问候、提问、解释、位置询问（如“在哪呢”）和问题反馈都直接根据当前看板摘要回答。如果用户要求生成或修改控件/画布节点，明确说明你还没有改动，并请用户把该需求作为控件生成请求提交。",
-        `当前时间范围是${period}，${kanban.spec ? "已有看板" : "还没有看板"}。${summary ? `\n${summary}` : ""}`,
+        "普通问候、提问、解释和问题反馈都直接回答。只有用户明确要生成或修改控件时，才建议他们描述具体控件。",
+        `当前时间范围是${period}，${kanban.spec ? "已有看板" : "还没有看板"}。`,
       ].join("\n");
   return completePiText(
     selection,
