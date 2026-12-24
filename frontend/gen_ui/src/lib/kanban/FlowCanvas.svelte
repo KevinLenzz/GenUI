@@ -68,7 +68,7 @@
   const heightClass = $derived(heights[props.heightPreset ?? "md"]);
 </script>
 
-<div class="w-full overflow-hidden rounded-xl border border-border bg-background {heightClass}">
+<div class="genui-flow-shell w-full overflow-hidden rounded-xl border border-border bg-background {heightClass}">
   <SvelteFlow
     bind:nodes
     bind:edges

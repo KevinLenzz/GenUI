@@ -53,12 +53,15 @@ function copySpec(spec: Spec | null): Spec | null {
   return spec ? structuredClone(spec) : null;
 }
 
+export type CardSize = { width: number; height: number };
+
 type Persisted = {
   config: LlmConfig;
   spec: Spec | null;
   history: HistoryEntry[];
   prompt: string;
   period: string;
+  cardSizes?: Record<string, CardSize>;
 };
 
 const defaultConfig: LlmConfig = {
@@ -77,6 +80,20 @@ function load(): Partial<Persisted> {
   } catch {
     return {};
   }
+}
+
+function loadCardSizes(value: unknown): Record<string, CardSize> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, CardSize> = {};
+  for (const [id, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const size = raw as Record<string, unknown>;
+    if (typeof size.width !== "number" || !Number.isFinite(size.width)) continue;
+    if (typeof size.height !== "number" || !Number.isFinite(size.height)) continue;
+    if (size.width <= 0 || size.height <= 0) continue;
+    result[id] = { width: size.width, height: size.height };
+  }
+  return result;
 }
 
 function isSpec(value: unknown): value is Spec {
@@ -381,6 +398,7 @@ const bootConfig = initialConfig();
 class KanbanStore {
   config = $state<LlmConfig>(bootConfig.config);
   spec = $state.raw<Spec | null>(isSpec(saved.spec) ? saved.spec : null);
+  cardSizes = $state.raw<Record<string, CardSize>>(loadCardSizes(saved.cardSizes));
   preview = $state.raw<Spec | null>(null);
   history = $state.raw<HistoryEntry[]>(Array.isArray(saved.history) ? saved.history : []);
   prompt = $state(saved.prompt ?? "");
@@ -403,6 +421,7 @@ class KanbanStore {
       history: this.history,
       prompt: this.prompt,
       period: this.period,
+      cardSizes: this.cardSizes,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   }
@@ -416,6 +435,15 @@ class KanbanStore {
     if (this.spec) {
       this.spec = { ...this.spec, state: { ...this.spec.state, period } };
     }
+    this.persist();
+  }
+
+  setCardSize(id: string, width: number, height: number) {
+    if (!Number.isFinite(width) || !Number.isFinite(height)) return;
+    this.cardSizes = {
+      ...this.cardSizes,
+      [id]: { width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) },
+    };
     this.persist();
   }
 
@@ -490,8 +518,10 @@ class KanbanStore {
     // Clear stale cross-card shared data BEFORE the fresh preview mounts. Clearing after preview
     // cards have initialized would broadcast an empty update and can wipe linked charts.
     const previousShared = !base ? sharedData.snapshot() : null;
+    const previousCardSizes = !base ? this.cardSizes : null;
     if (!base) {
       sharedData.clear();
+      this.cardSizes = {};
       this.spec = null;
     }
     this.preview = null;
@@ -574,6 +604,10 @@ class KanbanStore {
     } catch (error) {
       this.spec = previous;
       if (previousShared) sharedData.restore(previousShared);
+      if (previousCardSizes) {
+        this.cardSizes = previousCardSizes;
+        this.persist();
+      }
       if (overflowed) {
         this.error = m.error_output_too_long_short();
         return { ok: false, error: this.error };

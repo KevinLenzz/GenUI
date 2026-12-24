@@ -251,7 +251,7 @@
 {#if mode === "advanced" && title}
   <h3 class="mb-2 px-1 text-sm font-medium text-card-foreground">{title}</h3>
 {/if}
-<div class="relative w-full {heightClass}">
+<div class="genui-chart-shell relative w-full {heightClass}">
   {#key frameKey}
     <iframe
       bind:this={frame}

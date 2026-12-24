@@ -18,7 +18,7 @@ A browser-only generative dashboard: describe the widgets you want in natural la
 ### Features
 
 - **Streaming generative UI**: streams RFC 6902 JSONL patches from the configured LLM and compiles them into a `@json-render` dashboard Spec with Zod-validated components.
-- **Dashboard layout**: deterministic 1–4 column container-query grid, draggable cards with fixed padding and drag handles, KPI cards, text cards, tables, flow canvas, and history/rollback.
+- **Dashboard layout**: responsive card layout with drag reordering and a bottom-right resize handle (free width clamped to the content column, unlimited height, adaptive widget content), KPI cards, text cards, tables, flow canvas, and history/rollback.
 - **Charts and tables**:
   - Default `EChart` accepts pure JSON ECharts options validated against a safe whitelist, with a theme palette by default and support for arbitrary CSS colors/gradients and theme tokens; no functions/HTML/external resources.
   - `AdvancedChart` and `AdvancedTable` render generated native **HTML/CSS/JS** inside an isolated sandboxed iframe, with full ECharts (including custom series/Gantt/map/chord), TanStack Table, vendored **A-Frame 1.8** for declarative in-card 3D/Three.js scenes (`<a-scene>`, mouse cursor raycasting, DOM events), Basecoat UI and Tailwind browser Play CDN available offline via vendored assets.
@@ -174,7 +174,7 @@ Full third-party notices and license copies: [`THIRD_PARTY_NOTICES.md`](THIRD_PA
 ### 功能特性
 
 - **流式生成 UI**：从配置好的模型流式接收 RFC 6902 JSONL 补丁，通过 `@json-render` 编译为看板 Spec，并用 Zod 校验组件属性。
-- **看板布局**：固定 1–4 列容器查询网格、可拖拽重排卡片（固定内边距与拖拽把手）、KPI/文本/表格/无限画布组件，以及历史版本回滚。
+- **看板布局**：响应式卡片布局、右上角拖拽重排与右下角自由缩放手柄（宽度最大限制为版心宽度、高度不限、内容实时自适应）、KPI/文本/表格/无限画布组件，以及历史版本回滚。
 - **图表与表格**：
   - 默认 `EChart` 接收纯 JSON ECharts option，经安全白名单校验，禁止函数/HTML/外链；默认使用主题调色板，也支持任意合法 CSS 颜色/渐变及主题 token。
   - `AdvancedChart` / `AdvancedTable` 在独立沙箱 iframe 中直出浏览器原生 **HTML/CSS/JS**，支持完整 ECharts（custom/renderItem 甘特图、map、chord 等全部图表）、TanStack Table、内置 **A-Frame 1.8** 的卡片内 3D / Three.js 声明式场景（`<a-scene>`、鼠标 cursor 射线交互、DOM 事件）、Basecoat UI 与 Tailwind 浏览器 Play CDN（资源已本地化）。

@@ -115,3 +115,48 @@
 .genui-card-grid.is-dragging iframe {
   pointer-events: none;
 }
+
+.genui-card-grid.is-resizing {
+  user-select: none;
+}
+
+.genui-card-grid.is-resizing iframe {
+  pointer-events: none;
+}
+
+[data-card-resized="true"] .genui-card-content {
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+[data-card-resized="true"] .genui-chart-shell,
+[data-card-resized="true"] .genui-flow-shell {
+  height: 100%;
+  min-height: 0;
+  flex: 1 1 0%;
+}
+
+[data-card-resized="true"] .genui-table-view {
+  display: flex;
+  flex: 1 1 0%;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+
+[data-card-resized="true"] .genui-table-scroll {
+  max-height: none;
+  min-height: 0;
+  flex: 1 1 0%;
+}
+
+[data-card-resized="true"] .genui-text-block,
+[data-card-resized="true"] .genui-kpi-view {
+  min-height: 0;
+  flex: 1 1 0%;
+  overflow: auto;
+}

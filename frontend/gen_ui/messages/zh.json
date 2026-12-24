@@ -179,11 +179,11 @@
   "manual_close": "关闭使用手册",
   "manual_footer": "提示：直接描述你想要的最终效果即可；不确定时先提问，助手会先判断你的真实意图，再决定回答、修改控件或执行页面操作。",
   "manual_quick_start_title": "基本流程",
-  "manual_quick_start": "在底部助手输入框用自然语言描述要生成的控件，支持继续修改、修复和追问。\n助手会先理解真实意图；修改已有看板时默认保留未要求改动的卡片、数据、颜色和布局。\n只有明确要求“重新生成整个看板 / 重置”才会重建整块看板。\n“清除上下文”只清空对话记忆；历史版本可恢复之前的看板与对话，保留最近 12 个版本。",
+  "manual_quick_start": "在底部助手输入框用自然语言描述要生成的控件，支持继续修改、修复和追问。\n助手会先理解真实意图；修改已有看板时默认保留未要求改动的卡片、数据、颜色和布局。\n只有明确要求“重新生成整个看板 / 重置”才会重建整块看板。\n“清除上下文”只清空对话记忆；历史版本可恢复之前的看板与对话，保留最近 12 个版本。\n每张卡片右下角有缩放手柄，可拖拽自由调整宽度和高度；宽度最大限制为版心宽度，高度可任意拉高，图表/表格/3D/Markdown 内容会随卡片尺寸自适应。",
   "manual_controls_title": "顶部控件",
   "manual_controls": "时间范围：切换近 7 / 30 / 90 天，并写入看板状态。\n历史版本：从下拉列表恢复历史看板及对应上下文。\n配色方案：选择 42 套 tweakcn 主题或默认 Notion 暖白，页面 UI、图表、表格和生成控件同步更新。\nswitch language：切换中文 / English；本手册会跟随当前语言显示。\n使用手册：随时打开本说明；“打开助手”显示或隐藏底部助手面板。",
   "manual_assistant_title": "助手与页面操控",
-  "manual_assistant": "普通输入由模型判断为对话、控件生成/修改或页面操作；修改图表颜色、数据、排序、联动等属于控件修改，不会交给 PageAgent。\n页面操作仅用于时间范围、历史版本、模型配置、无限画布节点整理/拖动等；输入“/控制 任务”或“控制页面 …”可强制交给 PageAgent。\nPageAgent 不会通过点击页面修改生成控件的内容；这类需求直接说“把图表改成…”。\n卡片拖拽重排：至少两张卡片时拖动右上角把手；支持方向键排序、Esc 取消。单张卡片无需排序。\n“撤销上一步 / 回滚”可撤销最近一次控件生成。",
+  "manual_assistant": "普通输入由模型判断为对话、控件生成/修改或页面操作；修改图表颜色、数据、排序、联动等属于控件修改，不会交给 PageAgent。\n页面操作仅用于时间范围、历史版本、模型配置、无限画布节点整理/拖动等；输入“/控制 任务”或“控制页面 …”可强制交给 PageAgent。\nPageAgent 不会通过点击页面修改生成控件的内容；这类需求直接说“把图表改成…”。\n卡片拖拽重排：至少两张卡片时拖动右上角把手；支持方向键排序、Esc 取消。单张卡片无需排序。\n卡片自由缩放：拖动右下角手柄调整宽高，宽度最大为版心宽度（指针拖出边界仍保持上限），高度不限，内容实时自适应；Esc 取消。\n“撤销上一步 / 回滚”可撤销最近一次控件生成。",
   "manual_charts_title": "图表与 3D",
   "manual_charts": "默认 EChart 使用纯 JSON ECharts option，支持常见 2D 图表、dataZoom、任意合法 CSS 颜色/渐变及主题 token。\n可以用 ECharts 官方示例中文名描述图表，例如“基础平滑折线图”“南丁格尔玫瑰图”“可拖拽点”等（官方示例目录已内置，无需联网）。\nAdvancedChart / AdvancedTable 在隔离 iframe 中用原生 HTML/CSS/JS 直出，支持完整 ECharts、TanStack Table、Basecoat UI 和 Tailwind。\n3D / Three.js 场景使用 AdvancedChart + 内置 A-Frame：直接写 <a-scene>、<a-box>、<a-sphere> 等声明式标签；鼠标交互配置 cursor=\"rayOrigin: mouse\" 并监听 click 等 DOM 事件。\n需要聚焦局部视图时使用 dataZoom（滚轮、拖动或滑块）；它只改变可视范围，不减少数据点。",
   "manual_tables_title": "表格与数据联动",
@@ -196,5 +196,7 @@
   "manual_examples": "生成 4 张随机数据折线图，每张使用不同颜色。\n生成一个基础平滑折线图和对应的 100 行可编辑数据表，保持实时联动，折线图用完整 100 个点并加 dataZoom。\n生成 10000 行分页表格，data 只放 rowCount/seed，在浏览器程序化生成。\n用 A-Frame 生成一个可点击变色的 3D 立方体场景。\n给表格加筛选，点表头按数值排序，默认不要预设排序。\n把折线图改成红色或蓝色，其他卡片和高度保持不变。",
   "manual_stack_title": "核心能力与技术栈",
   "manual_stack": "全面支持 ECharts、TanStack Table、Svelte Flow、A-Frame，并支持在 Svelte Flow 节点中内嵌控件。\nECharts：默认 EChart 支持纯 JSON option 与安全白名单；AdvancedChart 支持完整 ECharts（custom/renderItem、甘特图、地图、和弦、仪表盘、dataZoom 等），并识别官方示例名称。\nTanStack Table：AdvancedTable 基于 @tanstack/table-core，支持排序、筛选、分页、分组、展开、行选择和可编辑单元格。\nSvelte Flow：FlowCanvas 提供可平移、缩放、连线、拖拽节点的无限画布，支持 arrange_canvas 自动整理节点布局。\nA-Frame：卡片内通过 AdvancedChart + 内置 A-Frame 1.8 直出 3D / Three.js 场景，支持 cursor 鼠标射线交互、声明式实体标签和 DOM 事件。\nSvelte Flow 内嵌控件：FlowCanvas 节点可嵌入 TextBlock、KpiCard、EChart 和 Table；EChart 节点支持 option 或 advanced 模式，可直接渲染图表并与其他节点/卡片共享数据。\nCherry Markdown：AdvancedChart 内置 Cherry Markdown 0.11，支持 Mermaid 图表、KaTeX LaTeX 公式；默认自带纯编辑 / 纯预览 / 双栏对比三个模式按钮，在同一容器同一实例内通过 switchModel 无缝切换；主题默认即时跟随配色方案菜单同步。\n复杂文字自动切换：简短文字用 TextBlock；多段落/标题/列表/文档自动用 Cherry Markdown；流程/架构/时序/关系自动用 Mermaid；数学公式自动用 LaTeX。",
-  "error_text_use_cherry_markdown": "较复杂的文字内容必须使用 AdvancedChart + 内置 Cherry Markdown 渲染（支持 Mermaid、LaTeX 和 editOnly/previewOnly/edit&preview 三模式），不要直接把 Markdown/公式/流程图源码放进 TextBlock；并默认提供三模式按钮与配色方案主题同步。"
+  "error_text_use_cherry_markdown": "较复杂的文字内容必须使用 AdvancedChart + 内置 Cherry Markdown 渲染（支持 Mermaid、LaTeX 和 editOnly/previewOnly/edit&preview 三模式），不要直接把 Markdown/公式/流程图源码放进 TextBlock；并默认提供三模式按钮与配色方案主题同步。",
+  "resize_card": "拖拽缩放卡片大小",
+  "resize_card_label": "拖拽缩放 {title}"
 }

@@ -23,11 +23,11 @@
   }
 </script>
 
-<div class="min-w-0">
+<div class="genui-table-view min-w-0">
   {#if title}
     <h3 class="mb-2 px-1 text-sm font-medium text-card-foreground">{title}</h3>
   {/if}
-  <div class="max-h-[420px] overflow-auto rounded-lg border border-border">
+  <div class="genui-table-scroll max-h-[420px] overflow-auto rounded-lg border border-border">
     <Table.Root class="w-full border-collapse text-left text-sm">
       <Table.Header>
         <Table.Row class="border-border hover:bg-transparent">

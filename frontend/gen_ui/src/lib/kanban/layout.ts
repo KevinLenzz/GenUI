@@ -44,3 +44,16 @@ export function rowSpanOf(value: unknown): RowSpan {
 export function heightOf(value: unknown): HeightPreset {
   return value === "sm" || value === "md" || value === "lg" ? value : "md";
 }
+
+export const CARD_GAP = 16;
+export const MIN_CARD_WIDTH = 220;
+export const MIN_CARD_HEIGHT = 120;
+
+/** Responsive column count matching the former Tailwind container-query breakpoints. */
+export function responsiveColumns(configured: Columns, width: number): number {
+  if (configured === 1) return 1;
+  if (width >= 896) return Math.min(4, configured);
+  if (width >= 576) return Math.min(3, configured);
+  if (width >= 448) return Math.min(2, configured);
+  return 1;
+}

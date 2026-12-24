@@ -4,7 +4,7 @@
   import { Renderer } from "@json-render/svelte";
   import { onDestroy } from "svelte";
   import { getKanbanRegistry } from "./context";
-  import { columnClasses, colSpanClasses, colSpanOf, columnsOf, rowSpanClasses, rowSpanOf } from "./layout";
+  import { CARD_GAP, MIN_CARD_HEIGHT, MIN_CARD_WIDTH, colSpanOf, columnsOf, responsiveColumns } from "./layout";
   import { kanban } from "../llm-store.svelte";
 
   type DragState = {
@@ -32,6 +32,18 @@
   let dragX = $state(0);
   let dragY = $state(0);
   let dragState: DragState | null = null;
+  type ResizeState = {
+    id: string;
+    pointerId: number;
+    handle: HTMLElement;
+    startX: number;
+    startY: number;
+    startWidth: number;
+    startHeight: number;
+  };
+  let resizeState: ResizeState | null = null;
+  let liveResize = $state<{ id: string; width: number; height: number } | null>(null);
+  let gridWidth = $state(0);
   let orderUpdateToken = 0;
   const slotAnimations = new Map<string, Animation>();
   const REORDER_ANIMATION_MS = 160;
@@ -109,9 +121,48 @@
     }
   }
 
-  const gridClass = $derived(columnClasses[columnsOf(element.props.columns)]);
+  const configuredColumns = $derived(columnsOf(element.props.columns));
+  const effectiveColumns = $derived(responsiveColumns(configuredColumns, gridWidth));
+  const resizingId = $derived(liveResize?.id ?? null);
   const specOrder = $derived((element.children ?? []).filter((id) => Boolean(board?.elements[id])));
   const visualOrder = $derived(draggingId ? previewOrder : specOrder);
+
+  function cardSizeFor(id: string) {
+    if (liveResize?.id === id) return liveResize;
+    return kanban.cardSizes[id];
+  }
+
+  function maxCardWidth() {
+    return gridEl?.clientWidth || gridWidth || 0;
+  }
+
+  function defaultCardWidth(colSpanValue: unknown) {
+    if (gridWidth <= 0) return null;
+    const cols = effectiveColumns;
+    const spanValue = colSpanOf(colSpanValue);
+    const span = spanValue === "full" ? cols : Math.min(cols, Number(spanValue) || 1);
+    const colWidth = (gridWidth - CARD_GAP * (cols - 1)) / cols;
+    return Math.max(0, colWidth * span + CARD_GAP * (span - 1));
+  }
+
+  function cardWidthStyle(id: string, colSpanValue: unknown): string {
+    const maxWidth = maxCardWidth();
+    if (maxWidth <= 0) return "100%";
+    const custom = cardSizeFor(id);
+    if (custom) {
+      const minWidth = Math.min(MIN_CARD_WIDTH, maxWidth);
+      const width = Math.min(maxWidth, Math.max(minWidth, custom.width));
+      return `${width}px`;
+    }
+    const defaultWidth = defaultCardWidth(colSpanValue);
+    return defaultWidth == null ? "100%" : `${defaultWidth}px`;
+  }
+
+  function cardHeightStyle(id: string): string | undefined {
+    const custom = cardSizeFor(id);
+    if (!custom) return undefined;
+    return `${Math.max(MIN_CARD_HEIGHT, custom.height)}px`;
+  }
 
   const renderSlots = $derived.by(() => {
     const spec = board;
@@ -375,10 +426,104 @@
     window.addEventListener("keydown", onDragKeyDown);
   }
 
+  function removeResizeListeners(state: ResizeState) {
+    window.removeEventListener("pointermove", onResizePointerMove);
+    window.removeEventListener("pointerup", onResizePointerUp);
+    window.removeEventListener("pointercancel", onResizePointerCancel);
+    window.removeEventListener("keydown", onResizeKeyDown);
+    try {
+      if (state.handle.hasPointerCapture?.(state.pointerId)) state.handle.releasePointerCapture(state.pointerId);
+    } catch {
+      // Synthetic pointer events may not have pointer capture.
+    }
+  }
+
+  function onResizePointerMove(event: PointerEvent) {
+    const state = resizeState;
+    if (!state || event.pointerId !== state.pointerId) return;
+    event.preventDefault();
+    const maxWidth = Math.max(1, maxCardWidth());
+    const minWidth = Math.min(MIN_CARD_WIDTH, maxWidth);
+    const width = clamp(state.startWidth + (event.clientX - state.startX), minWidth, maxWidth);
+    const height = Math.max(MIN_CARD_HEIGHT, state.startHeight + (event.clientY - state.startY));
+    liveResize = { id: state.id, width, height };
+  }
+
+  function finishResize(commit: boolean) {
+    const state = resizeState;
+    if (!state) return;
+    const finalSize = liveResize?.id === state.id ? liveResize : null;
+    resizeState = null;
+    removeResizeListeners(state);
+    liveResize = null;
+    if (commit && finalSize) {
+      const maxWidth = Math.max(1, maxCardWidth());
+      const minWidth = Math.min(MIN_CARD_WIDTH, maxWidth);
+      kanban.setCardSize(
+        state.id,
+        clamp(finalSize.width, minWidth, maxWidth),
+        Math.max(MIN_CARD_HEIGHT, finalSize.height),
+      );
+    }
+  }
+
+  function onResizePointerUp(event: PointerEvent) {
+    if (!resizeState || event.pointerId !== resizeState.pointerId) return;
+    finishResize(true);
+  }
+
+  function onResizePointerCancel(event: PointerEvent) {
+    if (!resizeState || event.pointerId !== resizeState.pointerId) return;
+    finishResize(false);
+  }
+
+  function onResizeKeyDown(event: KeyboardEvent) {
+    if (event.key === "Escape" && resizeState) {
+      event.preventDefault();
+      finishResize(false);
+    }
+  }
+
+  function startResize(event: PointerEvent, handle: HTMLElement, slot: HTMLElement, id: string) {
+    const rect = slot.getBoundingClientRect();
+    const maxWidth = maxCardWidth();
+    const startWidth = maxWidth > 0 ? Math.min(rect.width, maxWidth) : rect.width;
+    const state: ResizeState = {
+      id,
+      pointerId: event.pointerId,
+      handle,
+      startX: event.clientX,
+      startY: event.clientY,
+      startWidth,
+      startHeight: rect.height,
+    };
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointer events may not have pointer capture.
+    }
+    resizeState = state;
+    liveResize = { id, width: startWidth, height: rect.height };
+    window.addEventListener("pointermove", onResizePointerMove, { passive: false });
+    window.addEventListener("pointerup", onResizePointerUp);
+    window.addEventListener("pointercancel", onResizePointerCancel);
+    window.addEventListener("keydown", onResizeKeyDown);
+  }
+
   function onGridPointerDown(event: PointerEvent) {
-    if (kanban.streaming || dragState) return;
+    if (kanban.streaming || dragState || resizeState) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const target = event.target as Element | null;
+    const resizeHandle = target?.closest<HTMLElement>("[data-card-resize-handle]");
+    if (resizeHandle) {
+      const resizeSlot = resizeHandle.closest<HTMLElement>("[data-card-slot]");
+      const resizeId = resizeSlot?.dataset.cardSlot;
+      if (!resizeSlot || !resizeId) return;
+      event.preventDefault();
+      event.stopPropagation();
+      startResize(event, resizeHandle, resizeSlot, resizeId);
+      return;
+    }
     const handle = target?.closest<HTMLElement>("[data-card-drag-handle]");
     if (!handle) return;
     const slot = handle.closest<HTMLElement>("[data-card-slot]");
@@ -418,6 +563,11 @@
       dragState = null;
       removeDragListeners(state);
     }
+    if (resizeState) {
+      const state = resizeState;
+      resizeState = null;
+      removeResizeListeners(state);
+    }
     cancelAllSlotAnimations();
   });
 </script>
@@ -425,19 +575,22 @@
 <div class="@container w-full">
   <div
     bind:this={gridEl}
-    class="{gridClass} genui-card-grid {draggingId ? 'is-dragging' : ''}"
+    bind:clientWidth={gridWidth}
+    class="genui-card-grid flex w-full flex-wrap items-start gap-4 {draggingId ? 'is-dragging' : ''} {resizingId
+      ? 'is-resizing'
+      : ''}"
     onpointerdown={onGridPointerDown}
     onkeydown={onGridKeyDown}
   >
     {#each renderSlots as slot (slot.id)}
       <div
-        class="min-w-0 {colSpanClasses[colSpanOf(slot.props.colSpan)]} {rowSpanClasses[rowSpanOf(slot.props.rowSpan)]} {draggingId ===
-        slot.id
-          ? 'relative z-30'
-          : ''}"
+        class="min-w-0 max-w-full shrink-0 {draggingId === slot.id || resizingId === slot.id ? 'relative z-30' : ''}"
+        style:width={cardWidthStyle(slot.id, slot.props.colSpan)}
+        style:height={cardHeightStyle(slot.id)}
         style:order={Math.max(0, visualOrder.indexOf(slot.id))}
         style:transform={draggingId === slot.id ? `translate3d(${dragX}px, ${dragY}px, 0)` : undefined}
         data-card-slot={slot.id}
+        data-card-resized={cardSizeFor(slot.id) ? "true" : undefined}
       >
         <Renderer spec={slot.spec} {registry} loading={kanban.streaming} />
       </div>
