@@ -27,7 +27,7 @@
   <button
     type="button"
     data-card-resize-handle="true"
-    class="absolute bottom-1.5 right-1.5 z-20 flex h-6 w-6 cursor-nwse-resize touch-none items-center justify-center rounded-md border border-border/70 bg-card/90 text-muted-foreground/65 opacity-65 shadow-sm backdrop-blur-sm transition-opacity hover:text-foreground hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 active:cursor-nwse-resize"
+    class="pointer-events-none absolute bottom-1.5 right-1.5 z-20 flex h-6 w-6 cursor-nwse-resize touch-none items-center justify-center rounded-md border border-border/70 bg-card/90 text-muted-foreground/65 opacity-0 shadow-sm backdrop-blur-sm transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 active:cursor-nwse-resize group-hover:pointer-events-auto group-hover:opacity-100"
     aria-label={props.title ? m.resize_card_label({ title: props.title }) : m.resize_card()}
     title={m.resize_card()}
   >
