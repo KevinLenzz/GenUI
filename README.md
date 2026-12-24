@@ -1,5 +1,6 @@
 <p align="center">
   <a href="#english"><strong>English</strong></a> &nbsp;|&nbsp; <a href="#中文"><strong>中文</strong></a>
+  &nbsp;|&nbsp; <a href="https://kevinlenzz.github.io/GenUI/" target="_blank" rel="noreferrer"><strong>🚀 Live Demo / 在线体验</strong></a>
 </p>
 
 <a id="english"></a>
@@ -9,6 +10,8 @@
 **Svelte based Generative UI page, optional python llm web packet proxy**
 
 A browser-only generative dashboard: describe the widgets you want in natural language and the page generates, previews and renders them live. All model credentials and state stay in the browser. An optional FastAPI proxy forwards LLM HTTP requests unchanged when the browser cannot reach the model endpoint directly (CORS, local gateways, unstable networks).
+
+**Live demo:** [https://kevinlenzz.github.io/GenUI/](https://kevinlenzz.github.io/GenUI/)
 
 <p align="right"><a href="#中文">切换到中文 ↓</a></p>
 
@@ -146,6 +149,8 @@ pnpm i18n:compile           # Compile messages/zh.json + en.json into src/lib/pa
 **基于 Svelte 的生成式 UI 页面，可选 Python LLM Web 数据包代理**
 
 纯浏览器端运行的生成式看板：用自然语言描述想要的控件，页面会流式生成、预览并实时渲染。模型密钥和状态只保存在浏览器本地。可选的 FastAPI 后端只负责原样转发 LLM HTTP 请求，用于解决浏览器跨域（CORS）、本地网关或网络不稳定场景。
+
+**在线体验：** [https://kevinlenzz.github.io/GenUI/](https://kevinlenzz.github.io/GenUI/)
 
 <p align="right"><a href="#english">Switch to English ↑</a></p>
 
