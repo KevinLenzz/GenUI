@@ -115,26 +115,24 @@
       instructions: {
         system: (currentLocale === "en"
           ? [
-              "Only operate the time range, history versions, and widgets in the infinite canvas on the current dashboard.",
-              "When the user explicitly asks to tidy, arrange, or adjust the whole infinite canvas layout AND the page actually has an infinite canvas with nodes, call arrange_canvas once for a clean non-overlapping layout instead of dragging nodes. Use drag_element only when the user explicitly asks to move one specific node or make a small local adjustment. Do not call arrange_canvas or drag_element just because the user mentions dragging or reports that something cannot be dragged.",
-              "drag_element uses the canvas screen coordinates x/y shown in the node text; offset_x = target x - current x, offset_y = target y - current y. Do not apply zoom scaling. Check coordinates after each drag.",
-              "「Open assistant」 only shows/hides the assistant panel; 「Model configuration」 only toggles model settings; they do not modify the dashboard or canvas nodes. Do not click them to arrange layout or find canvas tools.",
+              "Operate page controls only when the user's actual intent is to interact with the current page (time range, history, settings) or with existing infinite-canvas nodes. Infer intent from the message and conversation context instead of matching keywords.",
+              "Never use clicks or page actions to modify generated widget content such as chart colors, data, labels, titles, or styles. If that is what the user wants, call done immediately and tell them to submit the request to the widget generator input.",
+              "Only use arrange_canvas or drag_element when the user clearly wants canvas nodes arranged or moved and the page actually has a canvas with nodes. Do not invoke canvas tools just because the message mentions dragging or reports that something is not responding. Questions, complaints, or feedback about widget behavior are not page-control tasks: call done and direct the user back to the assistant input.",
+              "drag_element uses the canvas screen coordinates x/y shown in node text; offset_x = target x - current x, offset_y = target y - current y. Do not apply zoom scaling. Check coordinates after each drag.",
+              "「Open assistant」 only shows/hides the assistant panel and 「Model configuration」 only toggles model settings; neither modifies the dashboard or canvas nodes.",
               "To change time range or history, use the time range and history dropdowns; for <select> use select_dropdown_option, not click_element_by_index.",
               "Every step must call the AgentOutput tool with an action and reflection. Do not simulate tool calls with plain text or tags. Call action.done when finished and explain the result.",
               "If there are no directly operable elements or the task cannot be completed, call done and explain why; do not repeatedly click an unchanged button.",
-              "If the user is only reporting that a widget cannot be dragged/clicked/is unresponsive or asking why, do not call arrange_canvas or drag_element; call done immediately and say this should be handled as widget/interaction feedback in the assistant input.",
-              "Never try to edit generated widget content such as chart colors, data, labels, titles, or styles through page clicks; if asked to do that, call done immediately and say the request must be submitted to the widget generator instead.",
             ]
           : [
-              "仅操作当前看板的时间范围、历史版本和无限画布中的控件。",
-              "只有当页面确实存在无限画布节点，且用户明确要求整理、排版或调整整个无限画布布局时，才直接调用 arrange_canvas 工具一次完成无重叠自动布局，不要逐个拖动节点。只有用户明确要求移动某个指定节点或微调局部位置时，才使用 drag_element 拖动单个节点。不要因为用户提到拖动或反馈某控件拖不动，就调用 arrange_canvas 或 drag_element。",
+              "只有当用户的真实意图是操作当前页面控件（时间范围、历史版本、设置等）或已有无限画布节点时，才执行页面操作；要结合用户消息和对话上下文判断意图，不要按固定关键词机械匹配。",
+              "不要通过点击页面或页面操控来修改生成控件的内容（图表颜色、数据、标题、标签、样式等）；如果用户意图是修改控件内容，立即调用 done 并说明应把需求提交给控件生成输入框。",
+              "只有当页面确实存在画布节点且用户明确想整理或移动画布节点时，才使用 arrange_canvas 或 drag_element；不要因为消息提到拖动或反馈某处没反应就调用画布工具。关于控件行为的问题、抱怨或反馈不属于页面操控任务：调用 done 并引导用户回到助手输入框处理。",
               "使用 drag_element 时，节点文本中显示的是画布内屏幕坐标 x/y；拖动时 offset_x 直接等于目标坐标 x 减当前坐标 x，offset_y 直接等于目标坐标 y 减当前坐标 y，不要乘以或除以缩放比例。每次拖动后观察节点坐标变化确认结果。",
-              "「打开助手」只用于显示/隐藏助手面板，「模型配置」只用于显示/隐藏模型配置面板；它们不会修改看板或画布节点，不要点击它们来排版或寻找画布工具。",
+              "「打开助手」只用于显示/隐藏助手面板，「模型配置」只用于显示/隐藏模型配置面板；它们不会修改看板或画布节点。",
               "需要调整时间范围或历史版本时，分别使用页面上的时间范围下拉框和历史版本下拉框；遇到 <select> 使用 select_dropdown_option，不要用 click_element_by_index。",
               "每一步都必须调用 AgentOutput 工具返回动作和反思，必须使用工具调用，不要用普通文本或标签模拟工具调用；任务完成时调用 action.done 并说明结果。",
               "如果页面没有可直接操作的元素或无法完成，调用 done 并说明原因，不要重复点击同一个没有变化的按钮。",
-              "如果用户只是反馈某控件拖不动、点不动、没反应或询问原因，不要调用 arrange_canvas 或 drag_element；立即调用 done 并说明这类控件交互问题应回到助手输入框描述要修改的控件。",
-              "不要尝试通过点击页面来修改生成控件的内容（例如图表颜色、数据、标题、标签或样式）；如果收到这类请求，立即调用 done 并说明应把需求提交给控件生成输入框，而不是页面操控。",
             ]
         ).join("\n"),
       },

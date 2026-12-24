@@ -1,5 +1,4 @@
-import type { Spec } from "@json-render/core";
-import { classifyIntent, isUndoLastGeneration, looksLikeWidgetEdit, replyInChat, runPageIntent } from "./assistant";
+import { classifyIntent, isUndoLastGeneration, replyInChat, runPageIntent } from "./assistant";
 import { conversation } from "./conversation.svelte";
 import { kanban, type HistoryEntry } from "./llm-store.svelte";
 import { m } from "$lib/paraglide/messages.js";
@@ -58,19 +57,6 @@ export function clearConversationContext() {
   conversation.clear();
 }
 
-export function resolveBaseSpec(task: string, spec: Spec | null): Spec | null {
-  if (!spec) return null;
-  const text = task.trim();
-  const fresh =
-    /^(?:重新生成|再生成|重新创建|重新做|重做|重画|重建|重置看板|清空看板|清空重来|生成|创建|做一[个张份]|做个|画一[个张]|画张|给我生成)|^(?:regenerate|generate|create|make|build|draw|give me|reset|start over|from scratch|recreate|redo)\b/i.test(
-      text,
-    ) && !/^(?:make|build)\s+(?:the|these|those|all|my)\b/i.test(text);
-  if (fresh) return null;
-  // Any non-fresh generate request with an existing board is treated as an edit/follow-up of the
-  // current Spec. This preserves unrelated cards (e.g. a line chart) when fixing or refining one
-  // widget, instead of silently regenerating the whole dashboard from scratch.
-  return spec;
-}
 
 export async function handleAssistantTask(
   task: string,
@@ -97,7 +83,8 @@ export async function handleAssistantTask(
   }
 
   const contextText = conversation.toPrompt();
-  const intent = await classifyIntent(kanban.config, text, undefined, contextText);
+  const decision = await classifyIntent(kanban.config, text, undefined, contextText);
+  const intent = decision.intent;
 
   if (intent === "operate") {
     const result = runPageIntent(text);
@@ -132,7 +119,9 @@ export async function handleAssistantTask(
   }
 
   hooks.setStatus?.(m.status_generating());
-  const baseSpec = resolveBaseSpec(text, kanban.spec);
+  // `reset` starts a fresh board; every other edit request builds on the current Spec so unrelated
+  // existing cards survive. The classifier infers this from intent instead of matching keywords.
+  const baseSpec = decision.fresh ? null : kanban.spec;
   const before = kanban.spec ? structuredClone(kanban.spec) : null;
   const result = await kanban.generate(text, { baseSpec, context: contextText });
   if (!result.ok || !result.spec) {

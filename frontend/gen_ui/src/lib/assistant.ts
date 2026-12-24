@@ -6,48 +6,7 @@ import { m } from "$lib/paraglide/messages.js";
 import { getLocale } from "$lib/paraglide/runtime.js";
 
 export type AssistantIntent = "chat" | "generate" | "operate";
-
-const greeting =
-  /^(?:你好|您好|嗨|哈喽|hi|hello|hey|在吗|在不在|谢谢|多谢|辛苦了|你是谁|你能做什么|你会什么|怎么用|帮助|help|good morning|good evening|thanks|thank you|who are you|what can you do)[!！。.?？\s]*$/i;
-const generateVerb =
-  /生成|做一[个张份]|做个|画一[个张]|画张|加一[个张]|放一[个张]|新增|添加|删除|去掉|改成|换成|替换|调整这个|帮我做|(?:往|向|在).*?(?:画布|节点).*?(?:加|放|生成|添加)|\b(?:generate|create|make|draw|build|add|append|insert|remove|delete|change|replace|adjust|update|edit)\b/i;
-const operateVerb =
-  /时间范围|近\s*\d+\s*天|打开模型|关闭模型|模型配置|恢复上|上一个版本|控制页面|操作页面|\/控制|\/操作|\/agent|排版|排一下|整理|排列|拖动|缩放|平移|点击|滚动|切换|布局|\b(?:time range|last \d+ days|open model|close model|model config(?:uration)?|restore|previous version|control page|operate page|arrange|tidy|layout|drag|zoom|pan|click|scroll|switch)\b/i;
-
-// Requests that edit generated UI content (colors, titles, data, labels, sizes, styles...) must go
-// through widget generation, even when they don't contain an explicit verb like "生成" or "改成".
-const widgetContent =
-  /折线图|柱状图|条形图|饼图|环形图|散点图|雷达图|面积图|图表|图形|表格|卡片|控件|组件|看板|仪表盘|指标|标题|图例|坐标轴|标签|颜色|配色|色系|色调|色彩|五颜六色|多彩|样式|字体|线型|高度|宽度|大小|布局|蓝色|红色|绿色|黄色|紫色|粉色|黑色|白色|灰色|橙色|青色|金色|银色|彩色|深色|浅色|亮色|暗色|上色|着色|染色|变色|换色|charts?|\blines?\b|\bbars?\b|\bpie\b|scatter|radar|table|cards?|widgets?|dashboard|colou?rs?|palette|colorful|colourful|styles?|font|title|legend|axis|data/i;
-const contentEditVerb =
-  /改|换|变|调|不同|统一|要|需要|应该|弄|让|设|设置|显示|隐藏|加|删|去|增|减|分|各自|每个|全部|都|重新|重画|重做|太|更|好看|漂亮|协调|搭配|上色|着色|染色|变色|换色|一点|一些|different|change|update|set|make|use|should|need|want|recolor|redesign/i;
-// Explicit page control actions that should still reach PageAgent even when widget words appear.
-const explicitPageAction =
-  /\/控制|\/操作|\/agent|控制页面|操作页面|时间范围|近\s*\d+\s*天|打开模型|关闭模型|模型配置|恢复上|恢复.*(?:历史|版本)|历史版本|上一个版本|(?:整理|排版|排一下|排列|对齐|布局|调整).*(?:画布|节点|页面)|(?:画布|节点).*(?:整理|排版|排一下|排列|对齐|布局|调整)|拖动|缩放|平移|点击|滚动|(?:\b(?:time range|last \d+ days|open model|close model|model config(?:uration)?|restore|previous version|control page|operate page|arrange|tidy|layout|align|drag|zoom|pan|click|scroll)\b)/i;
-// Complaints like "完全拖不动 / 没反应" are feedback/questions, not commands to control the page.
-const dragComplaint =
-  /拖不动|拖不了|拖拽不动|拖拽没反应|拖动没反应|无法拖动|不能拖动|拉不动|移不动|移动不了|点不动|点击没反应|操作没反应|(?:(?:can'?t|cannot|unable to|won'?t)\s+(?:drag|move|click)|\b(?:drag(?:ging)?|click(?:ing)?|move(?:ment)?)\s+(?:is\s+)?(?:not working|doesn'?t work|no response))\b/i;
-
-const tableCountIssue =
-  /只(?:给(?:我)?|我)?(?:生成了?|显示了?|渲染了?|展示了?|有|放)?\s*\d+\s*行|\d+\s*行.*(?:不够|少了|不对|不全)|(?:行数|总行数).*(?:不对|不够|太少|少)/i;
-
-export function looksLikeWidgetEdit(text: string): boolean {
-  const task = text.trim();
-  if (!task) return false;
-  if (explicitPageAction.test(task)) return false;
-  if (tableCountIssue.test(task)) return true;
-  return widgetContent.test(task) && contentEditVerb.test(task);
-}
-
-export function detectIntent(text: string): AssistantIntent | null {
-  const task = text.trim();
-  if (!task || greeting.test(task)) return "chat";
-  if (generateVerb.test(task)) return "generate";
-  if (looksLikeWidgetEdit(task)) return "generate";
-  if (dragComplaint.test(task)) return "chat";
-  if (operateVerb.test(task)) return "operate";
-  if (/[?？]$/.test(task)) return "chat";
-  return null;
-}
+export type IntentDecision = { intent: AssistantIntent; fresh: boolean };
 
 export function isUndoLastGeneration(text: string): boolean {
   const task = text.trim();
@@ -60,31 +19,49 @@ export function isUndoLastGeneration(text: string): boolean {
   );
 }
 
+const CLASSIFIER_PROMPT = `You route requests for a generative dashboard assistant. Infer the user's real intent from the message meaning, the conversation context, and whether a dashboard already exists. Do not rely on literal keywords or fixed phrasing. Reply with exactly one word: chat, edit, reset, or operate.
+
+- edit: The user wants to add, create, change, fix, restyle, re-arrange, link, or refine widgets/content on the dashboard (charts, tables, cards, data, colors, labels, interactions, layout, etc.). This includes implicit follow-ups and complaints that ask for a change. Editing existing content preserves everything the user did not ask to change. Creating or adding one widget while a dashboard exists is edit, not reset.
+- reset: The user clearly wants to discard and replace the entire current dashboard and start over from scratch.
+- operate: The user explicitly asks to directly control existing page controls or canvas nodes: changing time range or history, opening/closing model settings, clicking/scrolling/dragging/zooming, or arranging/moving nodes on an infinite canvas. Changing generated widget content is edit, never operate. Do not choose operate merely because the message mentions dragging, clicking, widgets, charts, colors, or a UI problem. Questions or complaints about controls not working are chat unless the user asks to change the widget or explicitly asks for a page action.
+- chat: Greetings, questions, explanations, general conversation, or feedback/complaints that do not ask to change dashboard content or command page actions.
+
+If there is no dashboard yet, both edit and reset mean generating a new dashboard. If a message is ambiguous between chat and changing content, choose chat for a pure question or complaint without a clear change request, and edit for a clear request to change existing content. Reply with only one word.`;
+
+function parseIntentDecision(raw: string): IntentDecision {
+  const normalized = raw.trim().toLowerCase();
+  const token = normalized.match(/\b(chat|edit|reset|operate)\b/)?.[1];
+  if (token === "reset") return { intent: "generate", fresh: true };
+  if (token === "edit") return { intent: "generate", fresh: false };
+  if (token === "operate") return { intent: "operate", fresh: false };
+  if (token === "chat") return { intent: "chat", fresh: false };
+  // Tolerate short synonyms from smaller models.
+  if (/\b(?:reset|recreate|rebuild|start\s+over|from\s+scratch|new\s+dashboard|regenerate)\b/.test(normalized)) {
+    return { intent: "generate", fresh: true };
+  }
+  if (/\b(?:edit|generate|update|modify|change|fix|create|add|build|draw)\b/.test(normalized)) {
+    return { intent: "generate", fresh: false };
+  }
+  return { intent: "chat", fresh: false };
+}
+
 export async function classifyIntent(
   selection: PiSelection,
   text: string,
   signal?: AbortSignal,
   context = "",
-): Promise<AssistantIntent> {
-  const local = detectIntent(text);
-  if (local) return local;
+): Promise<IntentDecision> {
   try {
-    const word = await completePiText(
-      selection,
-      "Classify one user message for a generative dashboard page. Reply with exactly one word: chat, generate, or operate. chat means greeting, question, explanation, or complaints such as something cannot be dragged/clicked/is not responding. generate means create or edit dashboard widgets/charts/tables/cards, including changing their colors, palettes, data, labels, text, sizes, styles, or interactions. operate means only an explicit request to directly control existing page controls: changing time range or history version, toggling model settings, clicking/scrolling/dragging/zooming a node, or arranging infinite-canvas nodes. Editing generated UI colors/content/styles/interactions is ALWAYS generate, never operate. Reports that dragging or clicking does not work are chat (or generate if explicitly asking to fix the widget), never operate. If unsure, reply chat.",
-      context ? `${context}\nUser: ${text}` : text,
-      signal,
-      8,
-    );
-    const normalized = word.toLowerCase();
-    if (looksLikeWidgetEdit(text)) return "generate";
-    if (dragComplaint.test(text)) return "chat";
-    if (normalized.includes("generate")) return "generate";
-    if (normalized.includes("operate")) return "operate";
+    const stateLine = kanban.spec ? "A dashboard already exists." : "No dashboard exists yet.";
+    const prompt = [stateLine, context ? `Conversation so far:\n${context}` : "", `User's new message:\n${text}`]
+      .filter(Boolean)
+      .join("\n\n");
+    const answer = await completePiText(selection, CLASSIFIER_PROMPT, prompt, signal, 16);
+    return parseIntentDecision(answer);
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
+    return { intent: "chat", fresh: false };
   }
-  return "chat";
 }
 
 export async function replyInChat(
@@ -98,12 +75,12 @@ export async function replyInChat(
   const system = english
     ? [
         "You are the assistant on this generative dashboard page. Answer briefly in English. Output chat only; never output JSON, widget specs, or patches.",
-        "Greetings, questions, and explanations should be answered directly. Only when the user explicitly asks to generate or edit widgets should you suggest describing the specific widget.",
+        "Answer greetings, questions, explanations, and feedback directly. Only when the user explicitly asks to generate or edit widgets should you suggest describing the specific widget.",
         `The current time range is ${period}, and ${kanban.spec ? "a dashboard already exists" : "there is no dashboard yet"}.`,
       ].join("\n")
     : [
         "你是这个生成式看板页面里的助手。用中文简短回答，只输出对话，不要输出 JSON、控件规格或补丁。",
-        "普通问候、提问和解释都直接回答。只有用户明确要生成或修改控件时，才建议他们描述具体控件。",
+        "普通问候、提问、解释和问题反馈都直接回答。只有用户明确要生成或修改控件时，才建议他们描述具体控件。",
         `当前时间范围是${period}，${kanban.spec ? "已有看板" : "还没有看板"}。`,
       ].join("\n");
   return completePiText(
