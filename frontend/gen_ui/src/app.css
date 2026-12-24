@@ -107,3 +107,11 @@
   --xy-handle-background-color: var(--muted-foreground);
   --xy-handle-border-color: var(--card);
 }
+
+.genui-card-grid.is-dragging {
+  user-select: none;
+}
+
+.genui-card-grid.is-dragging iframe {
+  pointer-events: none;
+}

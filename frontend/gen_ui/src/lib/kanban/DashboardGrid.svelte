@@ -1,37 +1,77 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { Spec } from "@json-render/core";
   import { Renderer } from "@json-render/svelte";
-  import {
-    SHADOW_ITEM_MARKER_PROPERTY_NAME,
-    dragHandleZone,
-    type DndEvent,
-  } from "svelte-dnd-action";
+  import { onDestroy } from "svelte";
   import { getKanbanRegistry } from "./context";
-  import { columnClasses, columnsOf } from "./layout";
+  import { columnClasses, colSpanClasses, colSpanOf, columnsOf, rowSpanClasses, rowSpanOf } from "./layout";
   import { kanban } from "../llm-store.svelte";
 
-  type Item = { id: string; [SHADOW_ITEM_MARKER_PROPERTY_NAME]?: boolean };
+  type DragState = {
+    id: string;
+    pointerId: number;
+    handle: HTMLElement;
+    originalOrder: string[];
+    currentOrder: string[];
+    startX: number;
+    startY: number;
+    currentX: number;
+    currentY: number;
+    startRect: DOMRect;
+  };
 
   let { element }: { element: { props: { columns: 1 | 2 | 3 | 4 | null }; children?: string[] } } = $props();
   const registry = getKanbanRegistry();
   const board = $derived(kanban.preview ?? kanban.spec);
 
-  let dragging = false;
-  let items = $state.raw<Item[]>([]);
+  let gridEl: HTMLDivElement | undefined = $state();
+  // Cards stay in this stable DOM order; CSS `order` handles the visible/persisted order so iframes never move in the DOM.
+  let stableIds = $state<string[]>([...(element.children ?? [])]);
+  let draggingId = $state<string | null>(null);
+  let previewOrder = $state<string[]>([]);
+  let dragX = $state(0);
+  let dragY = $state(0);
+  let dragState: DragState | null = null;
+  let orderUpdateToken = 0;
 
   const gridClass = $derived(columnClasses[columnsOf(element.props.columns)]);
+  const specOrder = $derived((element.children ?? []).filter((id) => Boolean(board?.elements[id])));
+  const visualOrder = $derived(draggingId ? previewOrder : specOrder);
 
-  $effect(() => {
-    const next = element.children ?? [];
-    if (!dragging) items = toItems(next.filter(id => board?.elements[id]));
+  const renderSlots = $derived.by(() => {
+    const spec = board;
+    if (!spec) return [];
+    const ids = stableIds.filter((id) => Boolean(spec.elements[id]));
+    return ids.map((id) => ({
+      id,
+      spec: { root: id, elements: spec.elements, state: spec.state } satisfies Spec,
+      props: spec.elements[id].props ?? {},
+    }));
   });
 
-  function toItems(ids: string[] | undefined): Item[] {
-    return (ids ?? []).map((id) => ({ id }));
-  }
+  $effect(() => {
+    const ids = specOrder;
+    const present = new Set(ids);
+    const next = stableIds.filter((id) => present.has(id));
+    const known = new Set(next);
+    for (const id of ids) {
+      if (!known.has(id)) {
+        next.push(id);
+        known.add(id);
+      }
+    }
+    if (next.length !== stableIds.length || next.some((id, index) => id !== stableIds[index])) {
+      stableIds = next;
+    }
+  });
 
-  function isShadow(item: Item) {
-    return item[SHADOW_ITEM_MARKER_PROPERTY_NAME] === true;
+  function getSlot(id: string): HTMLElement | undefined {
+    if (!gridEl) return undefined;
+    for (const child of Array.from(gridEl.children)) {
+      const el = child as HTMLElement;
+      if (el.dataset.cardSlot === id) return el;
+    }
+    return undefined;
   }
 
   function gridKey(): string | null {
@@ -45,45 +85,212 @@
     return null;
   }
 
-  function childSpec(id: string): Spec | null {
-    const spec = board;
-    if (!spec?.elements[id]) return null;
-    return { root: id, elements: spec.elements, state: spec.state };
+  function sameOrder(a: string[], b: string[]) {
+    return a.length === b.length && a.every((id, index) => id === b[index]);
   }
 
-  function onConsider(event: CustomEvent<DndEvent<Item>>) {
-    dragging = true;
-    items = event.detail.items;
+  function pointerTargetOrder(state: DragState, clientX: number, clientY: number): string[] {
+    for (const id of state.currentOrder) {
+      if (id === state.id) continue;
+      const slot = getSlot(id);
+      if (!slot) continue;
+      const rect = slot.getBoundingClientRect();
+      if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+        const withoutDragged = state.currentOrder.filter((itemId) => itemId !== state.id);
+        const targetIndex = Math.min(state.currentOrder.indexOf(id), withoutDragged.length);
+        const next = [...withoutDragged];
+        next.splice(targetIndex, 0, state.id);
+        return next;
+      }
+    }
+    return state.currentOrder;
   }
 
-  function onFinalize(event: CustomEvent<DndEvent<Item>>) {
-    dragging = false;
-    const next = event.detail.items.filter((item) => !isShadow(item));
-    items = next;
+  async function onDragPointerMove(event: PointerEvent) {
+    const state = dragState;
+    if (!state || event.pointerId !== state.pointerId) return;
+    event.preventDefault();
+    state.currentX = event.clientX;
+    state.currentY = event.clientY;
+
+    const slot = getSlot(state.id);
+    if (!slot) return;
+    const dx = event.clientX - state.startX;
+    const dy = event.clientY - state.startY;
+    const rect = slot.getBoundingClientRect();
+    const baseLeft = rect.left - dragX;
+    const baseTop = rect.top - dragY;
+    dragX = state.startRect.left + dx - baseLeft;
+    dragY = state.startRect.top + dy - baseTop;
+
+    const nextOrder = pointerTargetOrder(state, event.clientX, event.clientY);
+    if (!sameOrder(nextOrder, state.currentOrder)) {
+      const token = ++orderUpdateToken;
+      state.currentOrder = nextOrder;
+      previewOrder = nextOrder;
+      await tick();
+      if (dragState !== state || token !== orderUpdateToken) return;
+      const updatedSlot = getSlot(state.id);
+      if (!updatedSlot) return;
+      const updatedRect = updatedSlot.getBoundingClientRect();
+      const updatedBaseLeft = updatedRect.left - dragX;
+      const updatedBaseTop = updatedRect.top - dragY;
+      dragX = state.startRect.left + (state.currentX - state.startX) - updatedBaseLeft;
+      dragY = state.startRect.top + (state.currentY - state.startY) - updatedBaseTop;
+    }
+  }
+
+  function removeDragListeners(state: DragState) {
+    window.removeEventListener("pointermove", onDragPointerMove);
+    window.removeEventListener("pointerup", onDragPointerUp);
+    window.removeEventListener("pointercancel", onDragPointerCancel);
+    window.removeEventListener("keydown", onDragKeyDown);
+    try {
+      if (state.handle.hasPointerCapture?.(state.pointerId)) state.handle.releasePointerCapture(state.pointerId);
+    } catch {
+      // Synthetic pointer events (for example PageAgent drag_element) have no active pointer capture.
+    }
+  }
+
+  function finishDrag(commit: boolean) {
+    const state = dragState;
+    if (!state) return;
+    dragState = null;
+    orderUpdateToken += 1;
+    removeDragListeners(state);
+
+    const finalOrder = commit ? state.currentOrder : state.originalOrder;
     const key = gridKey();
-    if (key) kanban.reorderChildren(key, next.map((item) => item.id));
+    const changed = !sameOrder(finalOrder, specOrder);
+    const slot = getSlot(state.id);
+    const fromTransform = `translate3d(${dragX}px, ${dragY}px, 0)`;
+
+    draggingId = null;
+    dragX = 0;
+    dragY = 0;
+    previewOrder = [];
+    if (commit && key && changed) kanban.reorderChildren(key, finalOrder);
+    if (slot && typeof slot.animate === "function") {
+      slot.animate(
+        [{ transform: fromTransform }, { transform: "translate3d(0, 0, 0)" }],
+        { duration: 170, easing: "cubic-bezier(0.2, 0, 0, 1)" },
+      );
+    }
   }
+
+  function onDragPointerUp(event: PointerEvent) {
+    if (!dragState || event.pointerId !== dragState.pointerId) return;
+    finishDrag(true);
+  }
+
+  function onDragPointerCancel(event: PointerEvent) {
+    if (!dragState || event.pointerId !== dragState.pointerId) return;
+    finishDrag(false);
+  }
+
+  function onDragKeyDown(event: KeyboardEvent) {
+    if (event.key === "Escape" && dragState) {
+      event.preventDefault();
+      finishDrag(false);
+    }
+  }
+
+  function startDrag(event: PointerEvent, handle: HTMLElement, slot: HTMLElement, id: string) {
+    const order = [...specOrder];
+    if (!order.includes(id) || order.length < 2) return;
+    const state: DragState = {
+      id,
+      pointerId: event.pointerId,
+      handle,
+      originalOrder: order,
+      currentOrder: order,
+      startX: event.clientX,
+      startY: event.clientY,
+      currentX: event.clientX,
+      currentY: event.clientY,
+      startRect: slot.getBoundingClientRect(),
+    };
+    try {
+      handle.setPointerCapture(event.pointerId);
+    } catch {
+      // Synthetic pointer events have no active pointer capture; window listeners still handle the drag.
+    }
+    dragState = state;
+    previewOrder = order;
+    draggingId = id;
+    dragX = 0;
+    dragY = 0;
+    window.addEventListener("pointermove", onDragPointerMove, { passive: false });
+    window.addEventListener("pointerup", onDragPointerUp);
+    window.addEventListener("pointercancel", onDragPointerCancel);
+    window.addEventListener("keydown", onDragKeyDown);
+  }
+
+  function onGridPointerDown(event: PointerEvent) {
+    if (kanban.streaming || dragState) return;
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    const target = event.target as Element | null;
+    const handle = target?.closest<HTMLElement>("[data-card-drag-handle]");
+    if (!handle) return;
+    const slot = handle.closest<HTMLElement>("[data-card-slot]");
+    const id = slot?.dataset.cardSlot;
+    if (!slot || !id) return;
+    event.preventDefault();
+    event.stopPropagation();
+    startDrag(event, handle, slot, id);
+  }
+
+  function onGridKeyDown(event: KeyboardEvent) {
+    if (kanban.streaming || draggingId) return;
+    const target = event.target as Element | null;
+    const handle = target?.closest<HTMLElement>("[data-card-drag-handle]");
+    if (!handle) return;
+    if (!["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"].includes(event.key)) return;
+    const slot = handle.closest<HTMLElement>("[data-card-slot]");
+    const id = slot?.dataset.cardSlot;
+    if (!slot || !id) return;
+    event.preventDefault();
+    const order = [...specOrder];
+    const index = order.indexOf(id);
+    if (index < 0 || order.length < 2) return;
+    const delta = event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 1;
+    const nextIndex = Math.max(0, Math.min(order.length - 1, index + delta));
+    if (nextIndex === index) return;
+    order.splice(index, 1);
+    order.splice(nextIndex, 0, id);
+    const key = gridKey();
+    if (key) kanban.reorderChildren(key, order);
+    requestAnimationFrame(() => handle.focus());
+  }
+
+  onDestroy(() => {
+    if (dragState) {
+      const state = dragState;
+      dragState = null;
+      removeDragListeners(state);
+    }
+  });
 </script>
 
 <div class="@container w-full">
   <div
-    class={gridClass}
-    use:dragHandleZone={{
-      items,
-      flipDurationMs: 0,
-      useCursorForDetection: true,
-      dragDisabled: kanban.streaming,
-      dropTargetStyle: {},
-    }}
-    onconsider={onConsider}
-    onfinalize={onFinalize}
+    bind:this={gridEl}
+    class="{gridClass} genui-card-grid {draggingId ? 'is-dragging' : ''}"
+    onpointerdown={onGridPointerDown}
+    onkeydown={onGridKeyDown}
   >
-    {#each items as item (item.id)}
-      {#if isShadow(item)}
-        <div class="min-h-28 rounded-xl border border-dashed border-border"></div>
-      {:else if childSpec(item.id)}
-        <Renderer spec={childSpec(item.id)} {registry} loading={kanban.streaming} />
-      {/if}
+    {#each renderSlots as slot (slot.id)}
+      <div
+        class="min-w-0 {colSpanClasses[colSpanOf(slot.props.colSpan)]} {rowSpanClasses[rowSpanOf(slot.props.rowSpan)]} {draggingId ===
+        slot.id
+          ? 'relative z-30'
+          : ''}"
+        style:order={Math.max(0, visualOrder.indexOf(slot.id))}
+        style:transform={draggingId === slot.id ? `translate3d(${dragX}px, ${dragY}px, 0)` : undefined}
+        data-card-slot={slot.id}
+      >
+        <Renderer spec={slot.spec} {registry} loading={kanban.streaming} />
+      </div>
     {/each}
   </div>
 </div>
