@@ -106,6 +106,13 @@ pnpm build                  # Multi-file production build -> dist/
 pnpm build:single           # Self-contained single HTML -> dist-single/index.html
 ```
 
+From the repository root you can also use:
+
+```bash
+just build-single           # Build dist-single/index.html
+just standalone             # Build and open dist-single/index.html in the default browser
+```
+
 `dist-single/index.html` can be opened directly from `file://` with all JS/CSS, sandbox runtime, vendored libraries and theme data inlined.
 
 Useful scripts:
@@ -234,6 +241,13 @@ cd frontend/gen_ui
 pnpm check                  # 编译 Paraglide + svelte-check + tsc
 pnpm build                  # 多文件生产构建 -> dist/
 pnpm build:single           # 自包含单文件 HTML -> dist-single/index.html
+```
+
+在仓库根目录也可以直接使用：
+
+```bash
+just build-single           # 构建 dist-single/index.html
+just standalone             # 构建并在默认浏览器中打开 dist-single/index.html
 ```
 
 `dist-single/index.html` 已内联全部 JS/CSS、沙箱运行时、本地库和主题数据，可直接通过 `file://` 双击打开。
