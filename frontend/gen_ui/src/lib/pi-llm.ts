@@ -378,9 +378,10 @@ export async function completePiText(
   prompt: string,
   signal?: AbortSignal,
   maxTokens = 400,
+  options: { classify?: boolean } = {},
 ): Promise<string> {
   const model = requireModel(selection);
-  const timeout = maxTokens <= 16 ? CLASSIFY_TIMEOUT_MS : COMPLETE_TIMEOUT_MS;
+  const timeout = options.classify || maxTokens <= 16 ? CLASSIFY_TIMEOUT_MS : COMPLETE_TIMEOUT_MS;
   const result = await withDeadline(signal, timeout, m.timeout_model_reply(), (deadlineSignal) =>
     completeSimple(
       model,
@@ -391,6 +392,7 @@ export async function completePiText(
       {
         apiKey: selection.apiKey || (selection.provider === "custom" ? "local" : undefined),
         maxTokens,
+        reasoning: undefined,
         signal: deadlineSignal,
         ...proxyFetchOption(selection),
       },
