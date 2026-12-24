@@ -17,8 +17,8 @@ A browser-only generative dashboard: describe the widgets you want in natural la
 - **Streaming generative UI**: streams RFC 6902 JSONL patches from the configured LLM and compiles them into a `@json-render` dashboard Spec with Zod-validated components.
 - **Dashboard layout**: deterministic 1–4 column container-query grid, draggable cards with fixed padding and drag handles, KPI cards, text cards, tables, flow canvas, and history/rollback.
 - **Charts and tables**:
-  - Default `EChart` accepts pure JSON ECharts options validated against a safe whitelist, with theme-locked colors and no functions/HTML/external resources.
-  - `AdvancedChart` and `AdvancedTable` render generated native **HTML/CSS/JS** inside an isolated sandboxed iframe, with full ECharts (including custom series/Gantt/map/chord), TanStack Table, Basecoat UI and Tailwind browser Play CDN available offline via vendored assets.
+  - Default `EChart` accepts pure JSON ECharts options validated against a safe whitelist, with a theme palette by default and support for arbitrary CSS colors/gradients and theme tokens; no functions/HTML/external resources.
+  - `AdvancedChart` and `AdvancedTable` render generated native **HTML/CSS/JS** inside an isolated sandboxed iframe, with full ECharts (including custom series/Gantt/map/chord), TanStack Table, vendored **A-Frame 1.8** for declarative in-card 3D/Three.js scenes (`<a-scene>`, mouse cursor raycasting, DOM events), Basecoat UI and Tailwind browser Play CDN available offline via vendored assets.
   - Cross-card shared data API (`api.getShared/setShared/patchShared/onSharedChange`) plus `{"$shared":"/key"}` references for synchronized controls/charts.
 - **Theme system**: 42 color schemes from [tweakcn.com](https://tweakcn.com/) plus the default Notion warm light scheme, selectable from the top-right **Color scheme** panel. Filters, charts, TanStack tables and sandbox UI update together.
 - **Page agent**: vendored [PageAgent](https://github.com/alibaba/page-agent) panel controls the dashboard through natural language, with `drag_element` and deterministic `arrange_canvas` tools. Optional screen vision capture uses `getDisplayMedia`.
@@ -30,7 +30,7 @@ A browser-only generative dashboard: describe the widgets you want in natural la
 - Svelte 5 + TypeScript + Vite 8 + Tailwind CSS v4
 - shadcn-svelte components and tweakcn color tokens
 - `@json-render/core` + `@json-render/svelte` + Zod
-- ECharts 6, TanStack Table 8 (table-core), Svelte Flow (`@xyflow/svelte`)
+- ECharts 6, TanStack Table 8 (table-core), A-Frame 1.8, Svelte Flow (`@xyflow/svelte`)
 - Basecoat UI + Tailwind browser Play CDN (vendored in `frontend/gen_ui/public/vendor`)
 - PageAgent (vendored in `frontend/vendor/page-agent`)
 - Paraglide JS (`@inlang/paraglide-js`) for i18n
@@ -60,7 +60,7 @@ A browser-only generative dashboard: describe the widgets you want in natural la
     │   ├── project.inlang/      # Inlang project config
     │   ├── public/
     │   │   ├── sandbox.html     # Sandboxed iframe runtime
-    │   │   └── vendor/          # ECharts, TanStack, Basecoat, Tailwind
+    │   │   └── vendor/          # ECharts, TanStack, A-Frame, Basecoat, Tailwind
     │   ├── index.html
     │   └── vite.config.ts
     └── vendor/page-agent/       # Vendored PageAgent source
@@ -147,8 +147,8 @@ pnpm i18n:compile           # Compile messages/zh.json + en.json into src/lib/pa
 - **流式生成 UI**：从配置好的模型流式接收 RFC 6902 JSONL 补丁，通过 `@json-render` 编译为看板 Spec，并用 Zod 校验组件属性。
 - **看板布局**：固定 1–4 列容器查询网格、可拖拽重排卡片（固定内边距与拖拽把手）、KPI/文本/表格/无限画布组件，以及历史版本回滚。
 - **图表与表格**：
-  - 默认 `EChart` 接收纯 JSON ECharts option，经安全白名单校验，禁止函数/HTML/外链，配色由当前主题统一锁定。
-  - `AdvancedChart` / `AdvancedTable` 在独立沙箱 iframe 中直出浏览器原生 **HTML/CSS/JS**，支持完整 ECharts（custom/renderItem 甘特图、map、chord 等全部图表）、TanStack Table、Basecoat UI 与 Tailwind 浏览器 Play CDN（资源已本地化）。
+  - 默认 `EChart` 接收纯 JSON ECharts option，经安全白名单校验，禁止函数/HTML/外链；默认使用主题调色板，也支持任意合法 CSS 颜色/渐变及主题 token。
+  - `AdvancedChart` / `AdvancedTable` 在独立沙箱 iframe 中直出浏览器原生 **HTML/CSS/JS**，支持完整 ECharts（custom/renderItem 甘特图、map、chord 等全部图表）、TanStack Table、内置 **A-Frame 1.8** 的卡片内 3D / Three.js 声明式场景（`<a-scene>`、鼠标 cursor 射线交互、DOM 事件）、Basecoat UI 与 Tailwind 浏览器 Play CDN（资源已本地化）。
   - 支持跨卡片共享数据：`api.getShared/setShared/patchShared/onSharedChange` 以及默认 `EChart` 的 `{"$shared":"/key"}` 引用。
 - **配色方案**：右上角「配色方案」面板内置 42 套 [tweakcn.com](https://tweakcn.com/) 配色及默认 Notion 暖白主题，页面现有 shadcn UI、Basecoat 直出 UI、ECharts、TanStack Table 同步切换。
 - **页面助手**：内置[（vendored）PageAgent](https://github.com/alibaba/page-agent) 面板，支持自然语言操作页面、`drag_element` 拖拽节点和确定性的 `arrange_canvas` 自动排版；可选屏幕视觉捕获（`getDisplayMedia`）。
@@ -190,7 +190,7 @@ pnpm i18n:compile           # Compile messages/zh.json + en.json into src/lib/pa
     │   ├── project.inlang/      # Inlang 项目配置
     │   ├── public/
     │   │   ├── sandbox.html     # 沙箱 iframe 运行时
-    │   │   └── vendor/          # ECharts、TanStack、Basecoat、Tailwind
+    │   │   └── vendor/          # ECharts、TanStack、A-Frame、Basecoat、Tailwind
     │   ├── index.html
     │   └── vite.config.ts
     └── vendor/page-agent/       # 内置 PageAgent 源码

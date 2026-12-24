@@ -81,6 +81,7 @@
     <div id="root"></div>
     <script src="/vendor/echarts.min.js"></script>
     <script src="/vendor/tanstack-table.min.js"></script>
+    <script src="/vendor/aframe.min.js"></script>
     <script src="/vendor/basecoat-all.min.js"></script>
     <script>
       (function () {
@@ -389,6 +390,17 @@
           for (var i = 0; i < instances.length; i++) {
             if (instances.indexOf(instances[i]) !== i) continue;
             disposeInstance(instances[i]);
+          }
+          if (root) {
+            var scenes = root.querySelectorAll("a-scene");
+            for (var s = 0; s < scenes.length; s++) {
+              try {
+                if (typeof scenes[s].pause === "function") scenes[s].pause();
+                if (typeof scenes[s].destroy === "function") scenes[s].destroy();
+              } catch (error) {
+                console.warn("[chart-sandbox] aframe cleanup failed", error);
+              }
+            }
           }
           if (currentStyle && currentStyle.parentNode) {
             currentStyle.parentNode.removeChild(currentStyle);
