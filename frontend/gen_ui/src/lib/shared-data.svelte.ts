@@ -4,7 +4,7 @@ const MAX_JSON_SIZE = 200_000;
 const MAX_DEPTH = 20;
 const BLOCKED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -146,6 +146,17 @@ class SharedDataStore {
 
   clear() {
     this.data = {};
+    this.#persist();
+  }
+
+  snapshot(): Record<string, JsonValue> {
+    return clone(this.data);
+  }
+
+  restore(snapshot: Record<string, JsonValue> | null | undefined) {
+    const next = snapshot && isPlainObject(snapshot) ? (clone(snapshot) as Record<string, JsonValue>) : {};
+    if (this.#validateTotal(next)) return;
+    this.data = next;
     this.#persist();
   }
 }

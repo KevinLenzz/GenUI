@@ -471,7 +471,13 @@ class KanbanStore {
     const context = options.context?.trim();
     const withContext = (text: string) =>
       context ? `对话上下文（仅用于理解指代，不要重复历史输出）：\n${context}\n\n当前请求：${text}` : text;
-    if (!base) this.spec = null;
+    // Clear stale cross-card shared data BEFORE the fresh preview mounts. Clearing after preview
+    // cards have initialized would broadcast an empty update and can wipe linked charts.
+    const previousShared = !base ? sharedData.snapshot() : null;
+    if (!base) {
+      sharedData.clear();
+      this.spec = null;
+    }
     this.preview = null;
     let feedback = "";
     let overflowed = false;
@@ -544,9 +550,6 @@ class KanbanStore {
           continue;
         }
         finalSpec.state = { ...finalSpec.state, period: this.period };
-        // A brand-new board must not inherit shared cross-card data (and possibly a different row
-        // schema) from the previous dashboard. Follow-up edits keep shared data for live cards.
-        if (!base) sharedData.clear();
         this.spec = finalSpec;
         this.persist();
         return { ok: true, spec: finalSpec };
@@ -554,6 +557,7 @@ class KanbanStore {
       return { ok: false, error: m.error_generation_failed() };
     } catch (error) {
       this.spec = previous;
+      if (previousShared) sharedData.restore(previousShared);
       if (overflowed) {
         this.error = m.error_output_too_long_short();
         return { ok: false, error: this.error };
