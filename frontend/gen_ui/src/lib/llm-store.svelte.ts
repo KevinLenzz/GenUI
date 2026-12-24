@@ -15,6 +15,7 @@ import {
   validateAdvancedChartJs,
 } from "./kanban/echarts-option";
 import type { ConversationSnapshot } from "./conversation.svelte";
+import { sharedData } from "./shared-data.svelte";
 import { m } from "$lib/paraglide/messages.js";
 
 const STORAGE_KEY = "genui.kanban";
@@ -543,6 +544,9 @@ class KanbanStore {
           continue;
         }
         finalSpec.state = { ...finalSpec.state, period: this.period };
+        // A brand-new board must not inherit shared cross-card data (and possibly a different row
+        // schema) from the previous dashboard. Follow-up edits keep shared data for live cards.
+        if (!base) sharedData.clear();
         this.spec = finalSpec;
         this.persist();
         return { ok: true, spec: finalSpec };
