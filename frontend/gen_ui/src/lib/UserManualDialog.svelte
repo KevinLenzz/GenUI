@@ -16,6 +16,7 @@
 
   const sections = $derived([
     { title: m.manual_quick_start_title(), items: lines(m.manual_quick_start()) },
+    { title: m.manual_stack_title(), items: lines(m.manual_stack()) },
     { title: m.manual_controls_title(), items: lines(m.manual_controls()) },
     { title: m.manual_assistant_title(), items: lines(m.manual_assistant()) },
     { title: m.manual_charts_title(), items: lines(m.manual_charts()) },
