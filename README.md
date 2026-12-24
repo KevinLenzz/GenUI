@@ -33,7 +33,7 @@ A browser-only generative dashboard: describe the widgets you want in natural la
 - Svelte 5 + TypeScript + Vite 8 + Tailwind CSS v4
 - shadcn-svelte components and tweakcn color tokens
 - `@json-render/core` + `@json-render/svelte` + Zod
-- ECharts 6, TanStack Table 8 (table-core), A-Frame 1.8, Svelte Flow (`@xyflow/svelte`)
+- ECharts 6, TanStack Table 8 (table-core), A-Frame 1.8, Cherry Markdown + KaTeX + Mermaid, Svelte Flow (`@xyflow/svelte`)
 - Basecoat UI + Tailwind browser Play CDN (vendored in `frontend/gen_ui/public/vendor`)
 - PageAgent (vendored in `frontend/vendor/page-agent`)
 - Paraglide JS (`@inlang/paraglide-js`) for i18n
@@ -63,7 +63,7 @@ A browser-only generative dashboard: describe the widgets you want in natural la
     │   ├── project.inlang/      # Inlang project config
     │   ├── public/
     │   │   ├── sandbox.html     # Sandboxed iframe runtime
-    │   │   └── vendor/          # ECharts, TanStack, A-Frame, Basecoat, Tailwind
+    │   │   └── vendor/          # ECharts, TanStack, A-Frame, Cherry Markdown, KaTeX, Basecoat, Tailwind, licenses
     │   ├── index.html
     │   └── vite.config.ts
     └── vendor/page-agent/       # Vendored PageAgent source
@@ -130,6 +130,23 @@ pnpm i18n:compile           # Compile messages/zh.json + en.json into src/lib/pa
 - `frontend/gen_ui/project.inlang/settings.json` defines the inlang project and plugins.
 - Paraglide compiles typed message functions; switch language using the top-right **switch language:** listbox. The selection is persisted and reloads the page in the selected language.
 - The PageAgent panel and generated UI labels follow the same locale; user-generated card content remains in whatever language the model generated.
+
+### Acknowledgements
+
+Thanks to the open-source projects that make this project possible:
+
+- [Apache ECharts](https://echarts.apache.org/) (Apache-2.0) — charts, official example names reference, and full ECharts runtime
+- [TanStack Table](https://tanstack.com/table) (MIT) — headless table engine behind `AdvancedTable`
+- [Svelte Flow](https://svelteflow.dev/) / [`@xyflow/svelte`](https://github.com/xyflow/xyflow) (MIT) — infinite canvas and embedded widgets
+- [A-Frame](https://aframe.io/) (MIT) — declarative 3D / Three.js scenes in cards
+- [Cherry Markdown](https://github.com/Tencent/cherry-markdown) (Apache-2.0) — card Markdown editor/renderer with Mermaid and KaTeX; bundled third-party notices are included in its license file
+- [KaTeX](https://katex.org/) (MIT) — LaTeX math rendering
+- [PageAgent](https://github.com/alibaba/page-agent) (MIT) — page-control assistant panel
+- [Tailwind CSS](https://tailwindcss.com/) (MIT) and [Basecoat](https://basecoatui.com/) (MIT) — host and sandbox UI styling
+- [Svelte](https://svelte.dev/) (MIT), [Vite](https://vite.dev/) (MIT), [Paraglide JS](https://paraglidejs.com/) (MIT), [json-render](https://github.com/vercel-labs/json-render) (Apache-2.0), [Zod](https://zod.dev/) (MIT), [shadcn-svelte](https://www.shadcn-svelte.com/) (MIT), [bits-ui](https://bits-ui.com/) (MIT), [Lucide](https://lucide.dev/) (ISC), [tweakcn](https://tweakcn.com/) (theme presets)
+- Optional backend: [FastAPI](https://fastapi.tiangolo.com/) (MIT), [HTTPX](https://www.python-httpx.org/) (BSD-3-Clause), [Granian](https://github.com/emmett-framework/granian) (BSD-3-Clause), [Scalar](https://scalar.com/) (MIT)
+
+Full third-party notices and license copies: [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and `frontend/gen_ui/public/vendor/licenses/`.
 
 ### Security and deployment notes
 
@@ -202,7 +219,7 @@ pnpm i18n:compile           # Compile messages/zh.json + en.json into src/lib/pa
     │   ├── project.inlang/      # Inlang 项目配置
     │   ├── public/
     │   │   ├── sandbox.html     # 沙箱 iframe 运行时
-    │   │   └── vendor/          # ECharts、TanStack、A-Frame、Basecoat、Tailwind
+    │   │   └── vendor/          # ECharts、TanStack、A-Frame、Cherry Markdown、KaTeX、Basecoat、Tailwind、许可文件
     │   ├── index.html
     │   └── vite.config.ts
     └── vendor/page-agent/       # 内置 PageAgent 源码
@@ -269,6 +286,23 @@ pnpm i18n:compile           # 将 messages/zh.json + en.json 编译到 src/lib/p
 - `frontend/gen_ui/project.inlang/settings.json` 配置 inlang 项目与插件。
 - Paraglide JS 编译生成类型安全的文案函数；通过右上角 `switch language:` 下拉框切换语言，选择会持久化并重新加载页面。
 - PageAgent 面板、配色面板、模型配置、视觉提示等 UI 均随语言切换；用户生成卡片内容的语言由生成时模型输出决定。
+
+### 鸣谢
+
+感谢以下开源项目让本项目得以实现：
+
+- [Apache ECharts](https://echarts.apache.org/)（Apache-2.0）——图表、官方示例名称参考与完整 ECharts 运行时
+- [TanStack Table](https://tanstack.com/table)（MIT）——`AdvancedTable` 使用的无头表格引擎
+- [Svelte Flow](https://svelteflow.dev/) / [`@xyflow/svelte`](https://github.com/xyflow/xyflow)（MIT）——无限画布与画布内嵌控件
+- [A-Frame](https://aframe.io/)（MIT）——卡片内声明式 3D / Three.js 场景
+- [Cherry Markdown](https://github.com/Tencent/cherry-markdown)（Apache-2.0）——带 Mermaid 与 LaTeX 的卡片 Markdown 编辑/渲染器；随其内置的第三方组件声明已包含在许可文件中
+- [KaTeX](https://katex.org/)（MIT）——LaTeX 数学公式渲染
+- [PageAgent](https://github.com/alibaba/page-agent)（MIT）——页面操控助手面板
+- [Tailwind CSS](https://tailwindcss.com/)（MIT）与 [Basecoat](https://basecoatui.com/)（MIT）——宿主与沙箱 UI 样式
+- [Svelte](https://svelte.dev/)（MIT）、[Vite](https://vite.dev/)（MIT）、[Paraglide JS](https://paraglidejs.com/)（MIT）、[json-render](https://github.com/vercel-labs/json-render)（Apache-2.0）、[Zod](https://zod.dev/)（MIT）、[shadcn-svelte](https://www.shadcn-svelte.com/)（MIT）、[bits-ui](https://bits-ui.com/)（MIT）、[Lucide](https://lucide.dev/)（ISC）、[tweakcn](https://tweakcn.com/)（配色方案）
+- 可选后端：[FastAPI](https://fastapi.tiangolo.com/)（MIT）、[HTTPX](https://www.python-httpx.org/)（BSD-3-Clause）、[Granian](https://github.com/emmett-framework/granian)（BSD-3-Clause）、[Scalar](https://scalar.com/)（MIT）
+
+完整第三方许可声明与许可文本见：[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) 以及 `frontend/gen_ui/public/vendor/licenses/`。
 
 ### 安全与部署说明
 

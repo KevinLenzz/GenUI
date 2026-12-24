@@ -1,3 +1,4 @@
+/*! Tailwind CSS 4.3.5 | MIT License | Copyright (c) Tailwind Labs, Inc. | https://tailwindcss.com */
 /**
  * Minified by jsDelivr using Terser v5.48.0.
  * Original file: /npm/@tailwindcss/browser@4.3.5/dist/index.global.js
