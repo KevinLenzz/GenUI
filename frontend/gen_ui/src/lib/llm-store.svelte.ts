@@ -447,6 +447,33 @@ class KanbanStore {
     this.persist();
   }
 
+  removeCard(cardId: string): boolean {
+    const spec = this.spec;
+    if (!spec) return false;
+    const grid = spec.elements[spec.root];
+    if (
+      grid?.type !== "DashboardGrid" ||
+      !Array.isArray(grid.children) ||
+      !grid.children.includes(cardId)
+    ) {
+      return false;
+    }
+    const card = spec.elements[cardId];
+    const elements = { ...spec.elements };
+    delete elements[cardId];
+    for (const childId of card?.children ?? []) delete elements[childId];
+    const nextChildren = grid.children.filter((id) => id !== cardId);
+    elements[spec.root] = { ...grid, children: nextChildren };
+    if (this.cardSizes[cardId]) {
+      const sizes = { ...this.cardSizes };
+      delete sizes[cardId];
+      this.cardSizes = sizes;
+    }
+    this.spec = nextChildren.length ? { ...spec, elements } : null;
+    this.persist();
+    return true;
+  }
+
   reorderChildren(key: string, childIds: string[]) {
     if (!this.spec?.elements[key]) return;
     this.spec = {

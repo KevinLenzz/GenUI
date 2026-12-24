@@ -6,6 +6,7 @@
   import { getKanbanRegistry } from "./context";
   import { CARD_GAP, MIN_CARD_HEIGHT, MIN_CARD_WIDTH, colSpanOf, columnsOf, responsiveColumns } from "./layout";
   import { kanban } from "../llm-store.svelte";
+  import { closeCard } from "../card-actions";
 
   type DragState = {
     id: string;
@@ -534,6 +535,19 @@
     startDrag(event, handle, slot, id);
   }
 
+  function onGridClick(event: MouseEvent) {
+    if (kanban.streaming) return;
+    const target = event.target as Element | null;
+    const closeHandle = target?.closest<HTMLElement>("[data-card-close-handle]");
+    if (!closeHandle) return;
+    const slot = closeHandle.closest<HTMLElement>("[data-card-slot]");
+    const id = slot?.dataset.cardSlot;
+    if (!id) return;
+    event.preventDefault();
+    event.stopPropagation();
+    closeCard(id);
+  }
+
   function onGridKeyDown(event: KeyboardEvent) {
     if (kanban.streaming || draggingId) return;
     const target = event.target as Element | null;
@@ -580,6 +594,7 @@
       ? 'is-resizing'
       : ''}"
     onpointerdown={onGridPointerDown}
+    onclick={onGridClick}
     onkeydown={onGridKeyDown}
   >
     {#each renderSlots as slot (slot.id)}

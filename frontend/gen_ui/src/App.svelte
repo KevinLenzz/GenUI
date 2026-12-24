@@ -156,6 +156,11 @@
     agent?.panel.setConfigOpen(open);
   });
 
+  $effect(() => {
+    const notes = conversation.toPanelNotes();
+    agent?.panel.setNotes(notes);
+  });
+
   function chooseHistory(id: string | undefined) {
     if (!id) return;
     restoreHistoryVersion(id);

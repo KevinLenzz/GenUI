@@ -111,6 +111,19 @@ class ConversationStore {
     this.#persist();
   }
 
+  addRecord(text: string, kind: AssistantKind = "operate") {
+    const at = new Date().toLocaleString();
+    const record: ConversationMessage = {
+      id: crypto.randomUUID(),
+      at,
+      role: "assistant",
+      text,
+      kind,
+    };
+    this.messages = [...this.messages, record];
+    this.#persist();
+  }
+
   recordGeneration(prompt: string, specBefore: Spec | null, specAfter: Spec, assistantText: string) {
     const at = new Date().toLocaleString();
     const user: ConversationMessage = {
