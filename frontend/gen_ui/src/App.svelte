@@ -18,7 +18,9 @@
   import { screenCapture } from "./lib/screen-capture.svelte";
   import { m } from "$lib/paraglide/messages.js";
   import { getLocale, setLocale } from "$lib/paraglide/runtime.js";
+  import BookOpenIcon from "@lucide/svelte/icons/book-open";
   import ModelConfigPopover from "./lib/ModelConfigPopover.svelte";
+  import UserManualDialog from "./lib/UserManualDialog.svelte";
   import SchemePicker from "./lib/SchemePicker.svelte";
   import VisionDialog from "./lib/VisionDialog.svelte";
 
@@ -29,6 +31,7 @@
   let agent: PageAgent | undefined;
   let historyValue = $state("");
   let visionDialogOpen = $state(false);
+  let manualOpen = $state(false);
   const currentLocale = getLocale();
   const periods = [
     { value: "7d", get label() { return m.period_7d(); } },
@@ -206,6 +209,10 @@
           </Select.Root>
         </div>
         <SchemePicker />
+        <Button variant="outline" size="lg" class="gap-2 bg-card px-4" data-page-agent-ignore="true" onclick={() => (manualOpen = true)}>
+          <BookOpenIcon class="size-4" />
+          {m.manual_open()}
+        </Button>
         <Button variant="outline" size="lg" class="bg-card px-4" data-page-agent-ignore="true" onclick={connectAgent}>
           {m.open_assistant()}
         </Button>
@@ -304,6 +311,8 @@
     onCancel={() => (visionDialogOpen = false)}
     onConfirm={confirmVisionCapture}
   />
+
+  <UserManualDialog open={manualOpen} onClose={() => (manualOpen = false)} />
 
   <main class="min-w-0 flex-1 pb-40">
     {#if board}
