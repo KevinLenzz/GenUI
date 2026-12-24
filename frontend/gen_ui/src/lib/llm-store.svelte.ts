@@ -478,7 +478,7 @@ class KanbanStore {
     this.hiddenCards = hiddenCards;
     this.cardSizes = {
       ...this.cardSizes,
-      [cardId]: { width: Math.max(1, Math.round(hidden.width)), height: Math.max(1, Math.round(hidden.height)) },
+      [cardId]: { width: Math.max(1, hidden.width), height: Math.max(1, hidden.height) },
     };
     this.persist();
     return hidden;

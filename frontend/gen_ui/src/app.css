@@ -124,6 +124,11 @@
   pointer-events: none;
 }
 
+[data-card-slot][data-card-hidden="true"]:not([data-card-transition]) {
+  border-radius: 8px;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+
 [data-card-resized="true"] .genui-card-content {
   display: flex;
   flex: 1 1 0%;

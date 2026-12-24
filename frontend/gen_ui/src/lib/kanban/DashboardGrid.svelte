@@ -45,11 +45,26 @@
   };
   let resizeState: ResizeState | null = null;
   let liveResize = $state<{ id: string; width: number; height: number } | null>(null);
+  type CardTransition = {
+    id: string;
+    kind: "hiding" | "unhiding";
+    phase: "fading" | "shrink" | "pre" | "expanding";
+    width: number;
+    height: number;
+  };
+  let cardTransition = $state<CardTransition | null>(null);
+  let transitionToken = 0;
+  const transitionAnimations = new Set<Animation>();
   let gridWidth = $state(0);
   let orderUpdateToken = 0;
   const slotAnimations = new Map<string, Animation>();
   const REORDER_ANIMATION_MS = 160;
   const REORDER_EASING = "cubic-bezier(0.2, 0, 0, 1)";
+  const HIDE_FADE_MS = 170;
+  const HIDE_SHRINK_MS = 240;
+  const UNHIDE_EXPAND_MS = 280;
+  const UNHIDE_CONTENT_FADE_MS = 190;
+  const UNHIDE_BUTTON_FADE_MS = 110;
   // The pointer must be at least this much closer (in CSS pixels) to a neighbor's layout cell than
   // to the dragged card's current cell before reordering. This creates a dead zone around boundaries
   // so slow drags near an edge do not flip back and forth.
@@ -57,6 +72,30 @@
 
   function prefersReducedMotion() {
     return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function trackTransitionAnimation(animation: Animation) {
+    transitionAnimations.add(animation);
+    animation.finished
+      .then(() => transitionAnimations.delete(animation))
+      .catch(() => transitionAnimations.delete(animation));
+    return animation;
+  }
+
+  function cancelTransitionAnimations() {
+    for (const animation of transitionAnimations) {
+      try {
+        animation.cancel();
+      } catch {
+        // Ignore animations already removed by the browser.
+      }
+    }
+    transitionAnimations.clear();
+  }
+
+  async function waitAnimation(animation: Animation | null | undefined) {
+    if (!animation) return;
+    await animation.finished.catch(() => {});
   }
 
   function cancelAnimationsExcept(exceptId?: string) {
@@ -133,10 +172,70 @@
     return Boolean(board?.elements[id] && kanban.hiddenCards[id]);
   }
 
+  function transitionFor(id: string) {
+    return cardTransition?.id === id ? cardTransition : null;
+  }
+
+  function isHidingTransition(id: string) {
+    return transitionFor(id)?.kind === "hiding";
+  }
+
   function cardSizeFor(id: string) {
-    if (isHiddenCard(id)) return null;
     if (liveResize?.id === id) return liveResize;
     return kanban.cardSizes[id];
+  }
+
+  function fixedContentSize(id: string): { width: number; height: number } | null {
+    const transition = transitionFor(id);
+    if (transition) return { width: transition.width, height: transition.height };
+    if (isHiddenCard(id)) {
+      const hidden = kanban.hiddenCards[id];
+      if (hidden) return { width: hidden.width, height: hidden.height };
+    }
+    return null;
+  }
+
+  function contentOpacityHidden(id: string) {
+    const transition = transitionFor(id);
+    if (transition) {
+      if (transition.kind === "hiding") return false;
+      return transition.phase === "pre";
+    }
+    return isHiddenCard(id);
+  }
+
+  function contentIsInactive(id: string) {
+    return Boolean(isHiddenCard(id) || transitionFor(id));
+  }
+
+  function showHiddenButton(id: string) {
+    return Boolean(isHiddenCard(id) || transitionFor(id));
+  }
+
+  function hiddenButtonFaded(id: string) {
+    const transition = transitionFor(id);
+    if (!transition) return false;
+    if (transition.kind === "hiding") return true;
+    return transition.phase === "expanding";
+  }
+
+  function contentWrapperClass(id: string) {
+    const fixed = fixedContentSize(id);
+    return `genui-card-render min-w-0 ${
+      fixed ? "absolute left-0 top-0 z-10" : "relative z-10 h-full w-full"
+    } ${contentOpacityHidden(id) ? "opacity-0" : ""} ${
+      contentIsInactive(id) ? "pointer-events-none" : ""
+    } ${isHiddenCard(id) && !transitionFor(id) ? "invisible" : ""}`;
+  }
+
+  function contentWrapperWidth(id: string): string | undefined {
+    const fixed = fixedContentSize(id);
+    return fixed ? `${fixed.width}px` : undefined;
+  }
+
+  function contentWrapperHeight(id: string): string | undefined {
+    const fixed = fixedContentSize(id);
+    return fixed ? `${fixed.height}px` : undefined;
   }
 
   function maxCardWidth() {
@@ -154,6 +253,7 @@
 
   function cardWidthStyle(id: string, colSpanValue: unknown): string {
     const maxWidth = maxCardWidth();
+    if (isHidingTransition(id) && cardTransition) return `${cardTransition.width}px`;
     if (isHiddenCard(id)) {
       const size = maxWidth > 0 ? Math.min(HIDDEN_CARD_SIZE, maxWidth) : HIDDEN_CARD_SIZE;
       return `${size}px`;
@@ -170,6 +270,7 @@
   }
 
   function cardHeightStyle(id: string): string | undefined {
+    if (isHidingTransition(id) && cardTransition) return `${cardTransition.height}px`;
     if (isHiddenCard(id)) return `${HIDDEN_CARD_SIZE}px`;
     const custom = cardSizeFor(id);
     if (!custom) return undefined;
@@ -523,7 +624,7 @@
   }
 
   function onGridPointerDown(event: PointerEvent) {
-    if (kanban.streaming || dragState || resizeState) return;
+    if (kanban.streaming || dragState || resizeState || cardTransition) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     const target = event.target as Element | null;
     const resizeHandle = target?.closest<HTMLElement>("[data-card-resize-handle]");
@@ -546,29 +647,201 @@
     startDrag(event, handle, slot, id);
   }
 
-  async function animateCardExpand(slot: HTMLElement) {
-    if (prefersReducedMotion()) return;
-    const target = slot.getBoundingClientRect();
-    if (target.width <= 0 || target.height <= 0) return;
-    const animation = slot.animate(
-      [
-        { width: `${Math.min(HIDDEN_CARD_SIZE, target.width)}px`, height: `${Math.min(HIDDEN_CARD_SIZE, target.height)}px` },
-        { width: `${target.width}px`, height: `${target.height}px` },
-      ],
-      { duration: 280, easing: REORDER_EASING },
+  async function hideCardWithAnimation(id: string, slot: HTMLElement) {
+    if (cardTransition || kanban.streaming || dragState || resizeState) return;
+    const rect = slot.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const token = ++transitionToken;
+    cancelTransitionAnimations();
+    if (prefersReducedMotion()) {
+      hideCard(id, rect.width, rect.height);
+      return;
+    }
+    cardTransition = {
+      id,
+      kind: "hiding",
+      phase: "fading",
+      width: rect.width,
+      height: rect.height,
+    };
+    const recorded = hideCard(id, rect.width, rect.height);
+    if (!recorded) {
+      cardTransition = null;
+      return;
+    }
+    await tick();
+    if (token !== transitionToken) return;
+    let nextSlot = getSlot(id);
+    let wrapper = nextSlot?.querySelector<HTMLElement>(".genui-card-render");
+    if (!nextSlot || !wrapper) {
+      cardTransition = null;
+      return;
+    }
+    const fade = trackTransitionAnimation(
+      wrapper.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: HIDE_FADE_MS,
+        easing: "ease-out",
+        fill: "both",
+      }),
     );
-    slotAnimations.set(`hidden:${slot.dataset.cardSlot}`, animation);
-    animation.finished
-      .then(() => {
-        if (slotAnimations.get(`hidden:${slot.dataset.cardSlot}`) === animation) {
-          slotAnimations.delete(`hidden:${slot.dataset.cardSlot}`);
-        }
-      })
-      .catch(() => {});
+    await waitAnimation(fade);
+    if (token !== transitionToken) {
+      fade.cancel();
+      return;
+    }
+    cardTransition = { id, kind: "hiding", phase: "shrink", width: rect.width, height: rect.height };
+    await tick();
+    if (token !== transitionToken) {
+      fade.cancel();
+      return;
+    }
+    nextSlot = getSlot(id);
+    if (!nextSlot) {
+      cardTransition = null;
+      fade.cancel();
+      return;
+    }
+    const ghost = nextSlot.querySelector<HTMLElement>("[data-card-shrink-ghost]");
+    const hiddenButton = nextSlot.querySelector<HTMLElement>("[data-card-hidden-card]");
+    const shrink = trackTransitionAnimation(
+      nextSlot.animate(
+        [
+          { width: `${rect.width}px`, height: `${rect.height}px` },
+          { width: `${HIDDEN_CARD_SIZE}px`, height: `${HIDDEN_CARD_SIZE}px` },
+        ],
+        { duration: HIDE_SHRINK_MS, easing: REORDER_EASING, fill: "both" },
+      ),
+    );
+    const ghostAnim = ghost
+      ? trackTransitionAnimation(
+          ghost.animate([{ borderRadius: "16px" }, { borderRadius: "8px" }], {
+            duration: HIDE_SHRINK_MS,
+            easing: REORDER_EASING,
+            fill: "both",
+          }),
+        )
+      : null;
+    const buttonAnim = hiddenButton
+      ? trackTransitionAnimation(
+          hiddenButton.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: 110,
+            delay: Math.max(0, HIDE_SHRINK_MS - 140),
+            easing: "ease-out",
+            fill: "both",
+          }),
+        )
+      : null;
+    await waitAnimation(shrink);
+    if (token !== transitionToken) {
+      fade.cancel();
+      shrink.cancel();
+      ghostAnim?.cancel();
+      buttonAnim?.cancel();
+      return;
+    }
+    cardTransition = null;
+    await tick();
+    if (token !== transitionToken) return;
+    fade.cancel();
+    shrink.cancel();
+    ghostAnim?.cancel();
+    buttonAnim?.cancel();
+  }
+
+  async function unhideCardWithAnimation(id: string) {
+    if (cardTransition || kanban.streaming || dragState || resizeState) return;
+    const hidden = kanban.hiddenCards[id];
+    if (!hidden) return;
+    const token = ++transitionToken;
+    cancelTransitionAnimations();
+    if (prefersReducedMotion()) {
+      unhideCard(id);
+      return;
+    }
+    const restored = unhideCard(id);
+    if (!restored) return;
+    cardTransition = {
+      id,
+      kind: "unhiding",
+      phase: "pre",
+      width: restored.width,
+      height: restored.height,
+    };
+    await tick();
+    if (token !== transitionToken) return;
+    const slot = getSlot(id);
+    if (!slot) {
+      cardTransition = null;
+      return;
+    }
+    const target = slot.getBoundingClientRect();
+    const targetWidth = target.width > 0 ? target.width : restored.width;
+    const targetHeight = target.height > 0 ? target.height : restored.height;
+    const wrapper = slot.querySelector<HTMLElement>(".genui-card-render");
+    const ghost = slot.querySelector<HTMLElement>("[data-card-shrink-ghost]");
+    const hiddenButton = slot.querySelector<HTMLElement>("[data-card-hidden-card]");
+    const expand = trackTransitionAnimation(
+      slot.animate(
+        [
+          { width: `${HIDDEN_CARD_SIZE}px`, height: `${HIDDEN_CARD_SIZE}px` },
+          { width: `${targetWidth}px`, height: `${targetHeight}px` },
+        ],
+        { duration: UNHIDE_EXPAND_MS, easing: REORDER_EASING, fill: "both" },
+      ),
+    );
+    const contentAnim = wrapper
+      ? trackTransitionAnimation(
+          wrapper.animate([{ opacity: 0 }, { opacity: 1 }], {
+            duration: UNHIDE_CONTENT_FADE_MS,
+            easing: "ease-out",
+            fill: "both",
+          }),
+        )
+      : null;
+    const ghostAnim = ghost
+      ? trackTransitionAnimation(
+          ghost.animate([{ borderRadius: "8px" }, { borderRadius: "16px" }], {
+            duration: UNHIDE_EXPAND_MS,
+            easing: REORDER_EASING,
+            fill: "both",
+          }),
+        )
+      : null;
+    const buttonAnim = hiddenButton
+      ? trackTransitionAnimation(
+          hiddenButton.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: UNHIDE_BUTTON_FADE_MS,
+            easing: "ease-out",
+            fill: "both",
+          }),
+        )
+      : null;
+    cardTransition = {
+      id,
+      kind: "unhiding",
+      phase: "expanding",
+      width: restored.width,
+      height: restored.height,
+    };
+    await waitAnimation(expand);
+    if (token !== transitionToken) {
+      expand.cancel();
+      contentAnim?.cancel();
+      ghostAnim?.cancel();
+      buttonAnim?.cancel();
+      return;
+    }
+    cardTransition = null;
+    await tick();
+    if (token !== transitionToken) return;
+    expand.cancel();
+    contentAnim?.cancel();
+    ghostAnim?.cancel();
+    buttonAnim?.cancel();
   }
 
   async function onGridClick(event: MouseEvent) {
-    if (kanban.streaming) return;
+    if (kanban.streaming || cardTransition) return;
     const target = event.target as Element | null;
     const hiddenCard = target?.closest<HTMLElement>("[data-card-hidden-card]");
     if (hiddenCard) {
@@ -577,11 +850,7 @@
       if (!slot || !id) return;
       event.preventDefault();
       event.stopPropagation();
-      const restored = unhideCard(id);
-      if (!restored) return;
-      await tick();
-      const nextSlot = getSlot(id);
-      if (nextSlot) void animateCardExpand(nextSlot);
+      void unhideCardWithAnimation(id);
       return;
     }
     const closeHandle = target?.closest<HTMLElement>("[data-card-close-handle]");
@@ -601,12 +870,11 @@
     if (!slot || !id) return;
     event.preventDefault();
     event.stopPropagation();
-    const rect = slot.getBoundingClientRect();
-    hideCard(id, rect.width, rect.height);
+    void hideCardWithAnimation(id, slot);
   }
 
   function onGridKeyDown(event: KeyboardEvent) {
-    if (kanban.streaming || draggingId) return;
+    if (kanban.streaming || draggingId || cardTransition) return;
     const target = event.target as Element | null;
     const handle = target?.closest<HTMLElement>("[data-card-drag-handle]");
     if (!handle) return;
@@ -629,6 +897,9 @@
   }
 
   onDestroy(() => {
+    transitionToken += 1;
+    cardTransition = null;
+    cancelTransitionAnimations();
     if (dragState) {
       const state = dragState;
       dragState = null;
@@ -656,7 +927,9 @@
   >
     {#each renderSlots as slot (slot.id)}
       <div
-        class="min-w-0 max-w-full shrink-0 {draggingId === slot.id || resizingId === slot.id ? 'relative z-30' : ''}"
+        class="min-w-0 max-w-full shrink-0 {draggingId === slot.id || resizingId === slot.id
+          ? 'relative z-30'
+          : ''} {contentIsInactive(slot.id) ? 'relative overflow-hidden' : ''}"
         style:width={cardWidthStyle(slot.id, slot.props.colSpan)}
         style:height={cardHeightStyle(slot.id)}
         style:order={Math.max(0, visualOrder.indexOf(slot.id))}
@@ -664,12 +937,31 @@
         data-card-slot={slot.id}
         data-card-resized={cardSizeFor(slot.id) ? "true" : undefined}
         data-card-hidden={isHiddenCard(slot.id) ? "true" : undefined}
+        data-card-transition={transitionFor(slot.id)?.kind}
       >
-        {#if isHiddenCard(slot.id)}
+        {#if transitionFor(slot.id)}
+          <div
+            class="pointer-events-none absolute inset-0 z-0 rounded-2xl border border-border bg-card shadow-[0_3px_12px_color-mix(in_srgb,var(--foreground)_4%,transparent)]"
+            data-card-shrink-ghost="true"
+          ></div>
+        {/if}
+        <div
+          class={contentWrapperClass(slot.id)}
+          style:width={contentWrapperWidth(slot.id)}
+          style:height={contentWrapperHeight(slot.id)}
+          data-card-content={slot.id}
+        >
+          <Renderer spec={slot.spec} {registry} loading={kanban.streaming} />
+        </div>
+        {#if showHiddenButton(slot.id)}
           <button
             type="button"
             data-card-hidden-card="true"
-            class="flex h-full w-full items-center justify-center rounded-lg border border-border bg-card text-muted-foreground shadow-[0_2px_8px_color-mix(in_srgb,var(--foreground)_8%,transparent)] transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+            class="absolute left-0 top-0 z-20 flex h-[28px] w-[28px] items-center justify-center rounded-lg border border-border bg-card text-muted-foreground shadow-[0_2px_8px_color-mix(in_srgb,var(--foreground)_8%,transparent)] transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 {hiddenButtonFaded(
+              slot.id,
+            )
+              ? 'opacity-0'
+              : 'opacity-100'} {transitionFor(slot.id) ? 'pointer-events-none' : ''}"
             aria-label={m.unhide_card_label({ title: cardDisplayName(board, slot.id) })}
             title={m.unhide_card()}
           >
@@ -678,8 +970,6 @@
               <circle cx="8" cy="8" r="1.9" />
             </svg>
           </button>
-        {:else}
-          <Renderer spec={slot.spec} {registry} loading={kanban.streaming} />
         {/if}
       </div>
     {/each}
