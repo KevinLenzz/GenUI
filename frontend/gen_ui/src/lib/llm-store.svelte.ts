@@ -85,6 +85,20 @@ function isSpec(value: unknown): value is Spec {
   return typeof spec.root === "string" && !!spec.elements && typeof spec.elements === "object";
 }
 
+function looksLikeRichMarkdown(text: string): boolean {
+  const value = text.trim();
+  if (!value || !value.includes("\n")) return false;
+  if (/^#{1,6}\s+\S/m.test(value)) return true;
+  if (/```/.test(value)) return true;
+  if (/\$\$[\s\S]+?\$\$/.test(value)) return true;
+  if (/^\s*[-*+]\s+\S/m.test(value)) return true;
+  if (/^\s*\d+[.)]\s+\S/m.test(value)) return true;
+  if (/^\s*>\s+\S/m.test(value)) return true;
+  if (/^\s*\|.+\|\s*$/m.test(value)) return true;
+  if (/\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\]/.test(value)) return true;
+  return false;
+}
+
 function looksLikeTextTable(text: string): boolean {
   const lines = text
     .split("\n")
@@ -279,6 +293,8 @@ function validateBoard(spec: Spec, prompt: string) {
         const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
         if (typeof props.text === "string" && looksLikeTextTable(props.text))
           throw new Error(m.error_table_ascii());
+        if (typeof props.text === "string" && looksLikeRichMarkdown(props.text))
+          throw new Error(m.error_text_use_cherry_markdown());
       }
       if (body.type === "Table") {
         const props = resolveElementProps(body.props, { stateModel: spec.state ?? {} });
