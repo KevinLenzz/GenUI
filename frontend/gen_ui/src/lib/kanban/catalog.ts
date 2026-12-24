@@ -2,6 +2,7 @@ import { defineCatalog } from "@json-render/core";
 import { schema } from "@json-render/svelte/schema";
 import { z } from "zod";
 import { m } from "$lib/paraglide/messages.js";
+import { ECHARTS_EXAMPLES_REFERENCE } from "./echarts-examples";
 
 const layoutRules = [
   "根节点必须是 DashboardGrid。只生成用户要求的内容；网格只包含 DashboardCard，卡片只包含内容组件，不要额外添加指标、标题、解释或图表。单个控件只用一张卡、columns 为 1；多控件按用户布局意图选择列数和卡片跨度。",
@@ -221,4 +222,5 @@ export const systemPrompt = [
     ([name, component]) => `${name}: ${component.description} ${JSON.stringify(z.toJSONSchema(component.props).properties)}`,
   ),
   ...layoutRules,
+  "\"Apache ECharts 官方示例参考（https://echarts.apache.org/examples/zh/index.html）：用户可能直接引用官方示例页里的图表名称或类别来描述想要的图表。请把这些名称理解为图表类型、视觉特征和交互意图，而不是要求逐字复刻示例代码，也不要尝试联网抓取该网站（有跨域限制且沙箱 CSP 禁止网络），只使用下方内置目录和你的 ECharts 知识。按当前 GenUI 规则实现：能用默认 EChart 纯 JSON 表达的用 EChart；需要 custom/renderItem、geo/map、graphic、函数或复杂交互的用 AdvancedChart。地图/外部图片/数据不能使用外链，请用示例数据或可离线实现的方式，必要时选择最接近的可实现图表类型。当前未加载 echarts-gl，3D/GL 示例（bar3D、surface、globe、scatterGL 等）若用户未明确要求 3D，用最接近的 2D 图表实现。用户只描述图形效果而未提具体名称时，同样按语义选择最接近类型，不要被列表限制。\" + (ECHARTS_EXAMPLES_SOURCE ? \"\" : \"\")\n\nApache ECharts 官方示例参考（https://echarts.apache.org/examples/zh/index.html）：用户可能直接引用官方示例页里的图表名称或类别来描述想要的图表。请把这些名称理解为图表类型、视觉特征和交互意图，而不是要求逐字复刻示例代码，也不要尝试联网抓取该网站（有跨域限制且沙箱 CSP 禁止网络），只使用下方内置目录和你的 ECharts 知识。按当前 GenUI 规则实现：能用默认 EChart 纯 JSON 表达的用 EChart；需要 custom/renderItem、geo/map、graphic、函数或复杂交互的用 AdvancedChart。地图/外部图片/数据不能使用外链，请用示例数据或可离线实现的方式，必要时选择最接近的可实现图表类型。当前未加载 echarts-gl，3D/GL 示例（bar3D、surface、globe、scatterGL 等）若用户未明确要求 3D，用最接近的 2D 图表实现。用户只描述图形效果而未提具体名称时，同样按语义选择最接近类型，不要被列表限制。\n" + ECHARTS_EXAMPLES_REFERENCE,
 ].join("\n");
