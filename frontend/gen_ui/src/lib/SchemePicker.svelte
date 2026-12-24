@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import CheckIcon from "@lucide/svelte/icons/check";
   import ExternalLinkIcon from "@lucide/svelte/icons/external-link";
   import PaletteIcon from "@lucide/svelte/icons/palette";
@@ -19,6 +19,67 @@
   let open = $state(false);
   let search = $state("");
   let root: HTMLDivElement | undefined = $state();
+  let menuStyle = $state("");
+  let menuGridMaxHeight = $state<number | undefined>(undefined);
+  const MENU_GAP = 8;
+  const VIEWPORT_PADDING = 16;
+
+  function updatePosition() {
+    if (!root) return;
+    const trigger = root.querySelector<HTMLElement>("[data-color-scheme-trigger]");
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const width = Math.min(440, Math.max(200, viewportWidth - VIEWPORT_PADDING * 2));
+    const maxLeft = Math.max(VIEWPORT_PADDING, viewportWidth - width - VIEWPORT_PADDING);
+    const left = Math.min(Math.max(VIEWPORT_PADDING, rect.right - width), maxLeft);
+    const topBelow = rect.bottom + MENU_GAP;
+    const spaceBelow = viewportHeight - topBelow - VIEWPORT_PADDING;
+    const spaceAbove = rect.top - MENU_GAP - VIEWPORT_PADDING;
+    const openAbove = spaceBelow < 240 && spaceAbove > spaceBelow;
+    const available = Math.max(120, openAbove ? spaceAbove : spaceBelow);
+    menuGridMaxHeight = Math.max(
+      100,
+      Math.min(Math.round(viewportHeight * 0.52), 420, Math.round(available - 170)),
+    );
+    if (openAbove) {
+      menuStyle = `position: fixed; left: ${Math.round(left)}px; bottom: ${Math.round(
+        viewportHeight - rect.top + MENU_GAP,
+      )}px; width: ${Math.round(width)}px; max-height: ${Math.round(available)}px;`;
+    } else {
+      menuStyle = `position: fixed; left: ${Math.round(left)}px; top: ${Math.round(
+        topBelow,
+      )}px; width: ${Math.round(width)}px; max-height: ${Math.round(available)}px;`;
+    }
+  }
+
+  async function toggleMenu() {
+    if (open) {
+      open = false;
+      return;
+    }
+    updatePosition();
+    open = true;
+    await tick();
+    updatePosition();
+  }
+
+  $effect(() => {
+    if (!open) return;
+    updatePosition();
+    const onViewportChange = () => updatePosition();
+    window.addEventListener("resize", onViewportChange);
+    window.addEventListener("scroll", onViewportChange, { passive: true });
+    window.visualViewport?.addEventListener("resize", onViewportChange);
+    window.visualViewport?.addEventListener("scroll", onViewportChange);
+    return () => {
+      window.removeEventListener("resize", onViewportChange);
+      window.removeEventListener("scroll", onViewportChange);
+      window.visualViewport?.removeEventListener("resize", onViewportChange);
+      window.visualViewport?.removeEventListener("scroll", onViewportChange);
+    };
+  });
 
   const filtered = $derived.by(() => {
     const query = search.trim().toLowerCase();
@@ -59,10 +120,11 @@
     variant="outline"
     size="lg"
     class="gap-2 bg-card px-4"
+    data-color-scheme-trigger="true"
     aria-haspopup="dialog"
     aria-expanded={open}
     title={m.current_color_scheme({ name: schemeTitle(theme.scheme) })}
-    onclick={() => (open = !open)}
+    onclick={toggleMenu}
   >
     <PaletteIcon class="size-4" />
     <span>{m.color_scheme()}</span>
@@ -78,7 +140,8 @@
       data-page-agent-ignore="true"
       role="dialog"
       aria-label={m.color_scheme()}
-      class="absolute right-0 top-full z-50 mt-2 w-[min(440px,calc(100vw-2rem))] gap-3 overflow-hidden rounded-xl p-3 text-sm shadow-[0_12px_36px_color-mix(in_srgb,var(--foreground)_16%,transparent)] ring-1 ring-border [--card-spacing:--spacing(3)]"
+      style={menuStyle}
+      class="fixed z-[2147483644] gap-3 overflow-x-hidden overflow-y-auto rounded-xl p-3 text-sm shadow-[0_12px_36px_color-mix(in_srgb,var(--foreground)_16%,transparent)] ring-1 ring-border [--card-spacing:--spacing(3)]"
     >
       <div class="flex items-center justify-between gap-2 px-1">
         <div class="min-w-0">
@@ -105,7 +168,10 @@
         />
       </div>
 
-      <div class="grid max-h-[min(52vh,420px)] grid-cols-1 gap-2 overflow-y-auto pe-1 sm:grid-cols-2">
+      <div
+        class="grid max-h-[min(52vh,420px)] grid-cols-1 gap-2 overflow-y-auto pe-1 sm:grid-cols-2"
+        style:max-height={menuGridMaxHeight ? `${menuGridMaxHeight}px` : undefined}
+      >
         {#each filtered as scheme (scheme.id)}
           <button
             type="button"
