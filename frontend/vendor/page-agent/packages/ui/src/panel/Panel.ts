@@ -22,6 +22,8 @@ export interface PanelConfig {
 	 * The panel keeps its own note list so the conversation is not cleared.
 	 */
 	onSubmitTask?: (task: string) => PanelSubmitResult | Promise<PanelSubmitResult>
+	/** When true, notes are owned by an external store and synced via setNotes. */
+	externalNotes?: boolean
 	/** Called when the inline model-settings button in the input bar is clicked. */
 	onOpenConfig?: () => void
 	/** Called when the inline vision-capture button in the input bar is clicked. */
@@ -393,27 +395,37 @@ export class Panel {
 		if (this.#config.onSubmitTask) {
 			this.#taskInput.disabled = true
 			this.#taskInput.value = ''
-			this.#notes.push({ role: 'user', text: input })
+			const localUserNote = { role: 'user' as const, text: input }
+			this.#notes.push(localUserNote)
 			this.#renderHistory()
 			if (!this.#isExpanded) this.#expand()
 			this.setStatus(this.#i18n.t('ui.panel.processing'))
 			let executeTask: string | null = null
+			const externalNotes = this.#config.externalNotes === true
+			const pushAssistantNote = (text: string) => {
+				const last = this.#notes[this.#notes.length - 1]
+				if (last && last.role === 'assistant' && last.text === text) return
+				this.#notes.push({ role: 'assistant', text })
+			}
 			void Promise.resolve(this.#config.onSubmitTask(input)).then(
 				(message) => {
 					if (message && typeof message === 'object') {
 						executeTask = message.task
-						this.#notes.pop()
+						if (!externalNotes) {
+							const index = this.#notes.indexOf(localUserNote)
+							if (index >= 0) this.#notes.splice(index, 1)
+						}
 						this.#renderHistory()
 						return
 					}
 					const text = message || this.#i18n.t('ui.panel.generatedDefault')
-					this.#notes.push({ role: 'assistant', text })
+					if (!externalNotes) pushAssistantNote(text)
 					this.setStatus(message || this.#i18n.t('ui.panel.generated'))
 					this.#renderHistory()
 				},
 				(error: unknown) => {
 					const text = error instanceof Error ? error.message : this.#i18n.t('ui.panel.generationFailed')
-					this.#notes.push({ role: 'assistant', text })
+					if (!externalNotes) pushAssistantNote(text)
 					this.setStatus(text)
 					this.#renderHistory()
 				}

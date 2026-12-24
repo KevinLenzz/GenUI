@@ -25,6 +25,7 @@ export class PageAgent extends PageAgentCore {
 			language: config.language,
 			promptForNextTask: config.promptForNextTask,
 			onSubmitTask: config.onSubmitTask,
+			externalNotes: config.externalNotes,
 			onOpenConfig: config.onOpenConfig,
 			onToggleVision: config.onToggleVision,
 		})

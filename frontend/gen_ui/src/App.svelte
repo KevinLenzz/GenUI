@@ -108,6 +108,7 @@
         handleAssistantTask(task, {
           setStatus: (status) => agent?.panel.setStatus(status),
         }),
+      externalNotes: true,
       onOpenConfig: () => {
         kanban.configOpen = !kanban.configOpen;
       },
