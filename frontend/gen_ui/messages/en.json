@@ -179,7 +179,7 @@
   "manual_close": "Close user manual",
   "manual_footer": "Tip: describe the result you want directly. If unsure, ask first—the assistant infers your real intent before replying, editing widgets, or operating the page.",
   "manual_quick_start_title": "Basic workflow",
-  "manual_quick_start": "Describe the widgets you want in the bottom assistant input; keep refining, fixing, or asking follow-up questions.\nThe assistant infers your real intent; editing an existing dashboard keeps unrelated cards, data, colors, and layout by default.\nThe whole board is rebuilt only when you clearly ask to regenerate/reset the entire dashboard.\nClear context only clears conversation memory; History restores previous dashboards and context (last 12 versions kept).\nEvery card has a bottom-right resize handle: drag to freely adjust width and height. Width is clamped to the content column width, height can grow without limit, and charts/tables/3D/Markdown content adapt to the card size.\nHovering a card shows a close button at its top-left; closing removes the card and appends “xxx card closed” to the assistant notes/context. The top-right handle reorders cards; the bottom-right handle resizes them.",
+  "manual_quick_start": "Describe the widgets you want in the bottom assistant input; keep refining, fixing, or asking follow-up questions.\nThe assistant infers your real intent; editing an existing dashboard keeps unrelated cards, data, colors, and layout by default.\nThe whole board is rebuilt only when you clearly ask to regenerate/reset the entire dashboard.\nClear context only clears conversation memory; History restores previous dashboards and context (last 12 versions kept).\nEvery card has a bottom-right resize handle: drag to freely adjust width and height. Width is clamped to the content column width, height can grow without limit, and charts/tables/3D/Markdown content adapt to the card size.\nHovering a card shows a close button at its top-left; closing removes the card and appends “xxx card closed” to the assistant notes/context. The top-right handle reorders cards; the bottom-right handle resizes them.\nHovering a card shows a hide button (eye icon) at the top-left: clicking collapses it to a tiny card the size of the icon and appends “xxx card hidden” to assistant notes/context; clicking the tiny card removes that record and animates expansion back to the width/height recorded before hiding.",
   "manual_controls_title": "Top controls",
   "manual_controls": "Time range: switch between last 7 / 30 / 90 days and store it in dashboard state.\nHistory: restore a previous dashboard and its conversation context from the dropdown.\nColor scheme: choose from 42 tweakcn themes or the default Notion warm light scheme; page UI, charts, tables, and generated widgets update together.\nswitch language: switch between 中文 / English; this manual follows the current language.\nUser manual: open this guide anytime. Open assistant shows/hides the assistant panel.",
   "manual_assistant_title": "Assistant & page control",
@@ -206,5 +206,10 @@
   "card_fallback_table": "Table",
   "card_fallback_text": "Text",
   "card_fallback_canvas": "Infinite canvas",
-  "card_closed_record": "{name} card closed"
+  "card_closed_record": "{name} card closed",
+  "hide_card": "Hide card",
+  "hide_card_label": "Hide {title}",
+  "unhide_card": "Show card",
+  "unhide_card_label": "Show {title}",
+  "card_hidden_record": "{name} card hidden"
 }

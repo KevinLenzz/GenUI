@@ -18,7 +18,7 @@
     class="h-full gap-3.5 rounded-2xl border border-border px-5 shadow-[0_3px_12px_color-mix(in_srgb,var(--foreground)_4%,transparent)] ring-0 [--card-spacing:--spacing(5)]"
   >
     {#if props.title}
-      <h2 class="px-7 text-base font-semibold text-card-foreground">{props.title}</h2>
+      <h2 class="pl-[4.5rem] pr-7 text-base font-semibold text-card-foreground">{props.title}</h2>
     {/if}
     <div class="genui-card-content min-w-0">
       {@render children?.()}
@@ -34,6 +34,19 @@
   >
     <svg viewBox="0 0 16 16" class="size-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
       <path d="M4 4l8 8M12 4l-8 8" />
+    </svg>
+  </button>
+  <button
+    type="button"
+    data-card-hide-handle="true"
+    data-page-agent-ignore="true"
+    class="pointer-events-none absolute left-10 top-1.5 z-20 flex h-7 w-7 items-center justify-center rounded-md border border-border/70 bg-card/90 text-muted-foreground/70 opacity-0 shadow-sm backdrop-blur-sm transition-opacity hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 group-hover:pointer-events-auto group-hover:opacity-100"
+    aria-label={props.title ? m.hide_card_label({ title: props.title }) : m.hide_card()}
+    title={m.hide_card()}
+  >
+    <svg viewBox="0 0 16 16" class="size-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M1.7 8S3.9 4.2 8 4.2 14.3 8 14.3 8 12.1 11.8 8 11.8 1.7 8 1.7 8Z" />
+      <circle cx="8" cy="8" r="1.9" />
     </svg>
   </button>
   <button

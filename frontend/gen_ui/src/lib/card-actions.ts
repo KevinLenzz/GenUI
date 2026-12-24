@@ -1,7 +1,7 @@
 import type { Spec } from "@json-render/core";
 import { m } from "$lib/paraglide/messages.js";
 import { conversation } from "./conversation.svelte";
-import { kanban } from "./llm-store.svelte";
+import { kanban, type HiddenCardState } from "./llm-store.svelte";
 
 function textOf(value: unknown): string {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
@@ -84,4 +84,23 @@ export function closeCard(cardId: string): string | null {
   const record = m.card_closed_record({ name });
   conversation.addRecord(record, "operate");
   return record;
+}
+
+export function hideCard(cardId: string, width: number, height: number): string | null {
+  if (kanban.streaming) return null;
+  const spec = kanban.spec;
+  if (!spec || !spec.elements[cardId] || kanban.hiddenCards[cardId]) return null;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return null;
+  const name = cardDisplayName(spec, cardId);
+  const recordId = conversation.addRecord(m.card_hidden_record({ name }), "operate");
+  kanban.setHiddenCard(cardId, { width, height, recordId });
+  return recordId;
+}
+
+export function unhideCard(cardId: string): HiddenCardState | null {
+  if (kanban.streaming) return null;
+  const hidden = kanban.hiddenCards[cardId];
+  if (!hidden) return null;
+  conversation.removeRecord(hidden.recordId);
+  return kanban.restoreHiddenCard(cardId);
 }

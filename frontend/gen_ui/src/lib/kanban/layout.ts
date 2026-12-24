@@ -48,6 +48,7 @@ export function heightOf(value: unknown): HeightPreset {
 export const CARD_GAP = 16;
 export const MIN_CARD_WIDTH = 220;
 export const MIN_CARD_HEIGHT = 120;
+export const HIDDEN_CARD_SIZE = 28;
 
 /** Responsive column count matching the former Tailwind container-query breakpoints. */
 export function responsiveColumns(configured: Columns, width: number): number {

@@ -54,6 +54,7 @@ function copySpec(spec: Spec | null): Spec | null {
 }
 
 export type CardSize = { width: number; height: number };
+export type HiddenCardState = { width: number; height: number; recordId: string };
 
 type Persisted = {
   config: LlmConfig;
@@ -62,6 +63,7 @@ type Persisted = {
   prompt: string;
   period: string;
   cardSizes?: Record<string, CardSize>;
+  hiddenCards?: Record<string, HiddenCardState>;
 };
 
 const defaultConfig: LlmConfig = {
@@ -92,6 +94,20 @@ function loadCardSizes(value: unknown): Record<string, CardSize> {
     if (typeof size.height !== "number" || !Number.isFinite(size.height)) continue;
     if (size.width <= 0 || size.height <= 0) continue;
     result[id] = { width: size.width, height: size.height };
+  }
+  return result;
+}
+
+function loadHiddenCards(value: unknown): Record<string, HiddenCardState> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, HiddenCardState> = {};
+  for (const [id, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const item = raw as Record<string, unknown>;
+    if (typeof item.width !== "number" || !Number.isFinite(item.width) || item.width <= 0) continue;
+    if (typeof item.height !== "number" || !Number.isFinite(item.height) || item.height <= 0) continue;
+    if (typeof item.recordId !== "string" || !item.recordId) continue;
+    result[id] = { width: item.width, height: item.height, recordId: item.recordId };
   }
   return result;
 }
@@ -399,6 +415,7 @@ class KanbanStore {
   config = $state<LlmConfig>(bootConfig.config);
   spec = $state.raw<Spec | null>(isSpec(saved.spec) ? saved.spec : null);
   cardSizes = $state.raw<Record<string, CardSize>>(loadCardSizes(saved.cardSizes));
+  hiddenCards = $state.raw<Record<string, HiddenCardState>>(loadHiddenCards(saved.hiddenCards));
   preview = $state.raw<Spec | null>(null);
   history = $state.raw<HistoryEntry[]>(Array.isArray(saved.history) ? saved.history : []);
   prompt = $state(saved.prompt ?? "");
@@ -422,6 +439,7 @@ class KanbanStore {
       prompt: this.prompt,
       period: this.period,
       cardSizes: this.cardSizes,
+      hiddenCards: this.hiddenCards,
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   }
@@ -447,6 +465,25 @@ class KanbanStore {
     this.persist();
   }
 
+  setHiddenCard(cardId: string, state: HiddenCardState) {
+    this.hiddenCards = { ...this.hiddenCards, [cardId]: state };
+    this.persist();
+  }
+
+  restoreHiddenCard(cardId: string): HiddenCardState | null {
+    const hidden = this.hiddenCards[cardId];
+    if (!hidden) return null;
+    const hiddenCards = { ...this.hiddenCards };
+    delete hiddenCards[cardId];
+    this.hiddenCards = hiddenCards;
+    this.cardSizes = {
+      ...this.cardSizes,
+      [cardId]: { width: Math.max(1, Math.round(hidden.width)), height: Math.max(1, Math.round(hidden.height)) },
+    };
+    this.persist();
+    return hidden;
+  }
+
   removeCard(cardId: string): boolean {
     const spec = this.spec;
     if (!spec) return false;
@@ -468,6 +505,11 @@ class KanbanStore {
       const sizes = { ...this.cardSizes };
       delete sizes[cardId];
       this.cardSizes = sizes;
+    }
+    if (this.hiddenCards[cardId]) {
+      const hidden = { ...this.hiddenCards };
+      delete hidden[cardId];
+      this.hiddenCards = hidden;
     }
     this.spec = nextChildren.length ? { ...spec, elements } : null;
     this.persist();
@@ -546,9 +588,11 @@ class KanbanStore {
     // cards have initialized would broadcast an empty update and can wipe linked charts.
     const previousShared = !base ? sharedData.snapshot() : null;
     const previousCardSizes = !base ? this.cardSizes : null;
+    const previousHiddenCards = !base ? this.hiddenCards : null;
     if (!base) {
       sharedData.clear();
       this.cardSizes = {};
+      this.hiddenCards = {};
       this.spec = null;
     }
     this.preview = null;
@@ -633,6 +677,10 @@ class KanbanStore {
       if (previousShared) sharedData.restore(previousShared);
       if (previousCardSizes) {
         this.cardSizes = previousCardSizes;
+        this.persist();
+      }
+      if (previousHiddenCards) {
+        this.hiddenCards = previousHiddenCards;
         this.persist();
       }
       if (overflowed) {

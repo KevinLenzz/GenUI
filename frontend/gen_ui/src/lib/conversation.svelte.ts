@@ -111,7 +111,7 @@ class ConversationStore {
     this.#persist();
   }
 
-  addRecord(text: string, kind: AssistantKind = "operate") {
+  addRecord(text: string, kind: AssistantKind = "operate"): string {
     const at = new Date().toLocaleString();
     const record: ConversationMessage = {
       id: crypto.randomUUID(),
@@ -122,6 +122,16 @@ class ConversationStore {
     };
     this.messages = [...this.messages, record];
     this.#persist();
+    return record.id;
+  }
+
+  removeRecord(id: string): boolean {
+    if (!id) return false;
+    const next = this.messages.filter((message) => message.id !== id);
+    if (next.length === this.messages.length) return false;
+    this.messages = next;
+    this.#persist();
+    return true;
   }
 
   recordGeneration(prompt: string, specBefore: Spec | null, specAfter: Spec, assistantText: string) {

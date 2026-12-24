@@ -4,9 +4,10 @@
   import { Renderer } from "@json-render/svelte";
   import { onDestroy } from "svelte";
   import { getKanbanRegistry } from "./context";
-  import { CARD_GAP, MIN_CARD_HEIGHT, MIN_CARD_WIDTH, colSpanOf, columnsOf, responsiveColumns } from "./layout";
+  import { CARD_GAP, HIDDEN_CARD_SIZE, MIN_CARD_HEIGHT, MIN_CARD_WIDTH, colSpanOf, columnsOf, responsiveColumns } from "./layout";
   import { kanban } from "../llm-store.svelte";
-  import { closeCard } from "../card-actions";
+  import { cardDisplayName, closeCard, hideCard, unhideCard } from "../card-actions";
+  import { m } from "$lib/paraglide/messages.js";
 
   type DragState = {
     id: string;
@@ -128,7 +129,12 @@
   const specOrder = $derived((element.children ?? []).filter((id) => Boolean(board?.elements[id])));
   const visualOrder = $derived(draggingId ? previewOrder : specOrder);
 
+  function isHiddenCard(id: string) {
+    return Boolean(board?.elements[id] && kanban.hiddenCards[id]);
+  }
+
   function cardSizeFor(id: string) {
+    if (isHiddenCard(id)) return null;
     if (liveResize?.id === id) return liveResize;
     return kanban.cardSizes[id];
   }
@@ -148,6 +154,10 @@
 
   function cardWidthStyle(id: string, colSpanValue: unknown): string {
     const maxWidth = maxCardWidth();
+    if (isHiddenCard(id)) {
+      const size = maxWidth > 0 ? Math.min(HIDDEN_CARD_SIZE, maxWidth) : HIDDEN_CARD_SIZE;
+      return `${size}px`;
+    }
     if (maxWidth <= 0) return "100%";
     const custom = cardSizeFor(id);
     if (custom) {
@@ -160,6 +170,7 @@
   }
 
   function cardHeightStyle(id: string): string | undefined {
+    if (isHiddenCard(id)) return `${HIDDEN_CARD_SIZE}px`;
     const custom = cardSizeFor(id);
     if (!custom) return undefined;
     return `${Math.max(MIN_CARD_HEIGHT, custom.height)}px`;
@@ -535,17 +546,63 @@
     startDrag(event, handle, slot, id);
   }
 
-  function onGridClick(event: MouseEvent) {
+  async function animateCardExpand(slot: HTMLElement) {
+    if (prefersReducedMotion()) return;
+    const target = slot.getBoundingClientRect();
+    if (target.width <= 0 || target.height <= 0) return;
+    const animation = slot.animate(
+      [
+        { width: `${Math.min(HIDDEN_CARD_SIZE, target.width)}px`, height: `${Math.min(HIDDEN_CARD_SIZE, target.height)}px` },
+        { width: `${target.width}px`, height: `${target.height}px` },
+      ],
+      { duration: 280, easing: REORDER_EASING },
+    );
+    slotAnimations.set(`hidden:${slot.dataset.cardSlot}`, animation);
+    animation.finished
+      .then(() => {
+        if (slotAnimations.get(`hidden:${slot.dataset.cardSlot}`) === animation) {
+          slotAnimations.delete(`hidden:${slot.dataset.cardSlot}`);
+        }
+      })
+      .catch(() => {});
+  }
+
+  async function onGridClick(event: MouseEvent) {
     if (kanban.streaming) return;
     const target = event.target as Element | null;
+    const hiddenCard = target?.closest<HTMLElement>("[data-card-hidden-card]");
+    if (hiddenCard) {
+      const slot = hiddenCard.closest<HTMLElement>("[data-card-slot]");
+      const id = slot?.dataset.cardSlot;
+      if (!slot || !id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const restored = unhideCard(id);
+      if (!restored) return;
+      await tick();
+      const nextSlot = getSlot(id);
+      if (nextSlot) void animateCardExpand(nextSlot);
+      return;
+    }
     const closeHandle = target?.closest<HTMLElement>("[data-card-close-handle]");
-    if (!closeHandle) return;
-    const slot = closeHandle.closest<HTMLElement>("[data-card-slot]");
+    if (closeHandle) {
+      const slot = closeHandle.closest<HTMLElement>("[data-card-slot]");
+      const id = slot?.dataset.cardSlot;
+      if (!id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeCard(id);
+      return;
+    }
+    const hideHandle = target?.closest<HTMLElement>("[data-card-hide-handle]");
+    if (!hideHandle) return;
+    const slot = hideHandle.closest<HTMLElement>("[data-card-slot]");
     const id = slot?.dataset.cardSlot;
-    if (!id) return;
+    if (!slot || !id) return;
     event.preventDefault();
     event.stopPropagation();
-    closeCard(id);
+    const rect = slot.getBoundingClientRect();
+    hideCard(id, rect.width, rect.height);
   }
 
   function onGridKeyDown(event: KeyboardEvent) {
@@ -606,8 +663,24 @@
         style:transform={draggingId === slot.id ? `translate3d(${dragX}px, ${dragY}px, 0)` : undefined}
         data-card-slot={slot.id}
         data-card-resized={cardSizeFor(slot.id) ? "true" : undefined}
+        data-card-hidden={isHiddenCard(slot.id) ? "true" : undefined}
       >
-        <Renderer spec={slot.spec} {registry} loading={kanban.streaming} />
+        {#if isHiddenCard(slot.id)}
+          <button
+            type="button"
+            data-card-hidden-card="true"
+            class="flex h-full w-full items-center justify-center rounded-lg border border-border bg-card text-muted-foreground shadow-[0_2px_8px_color-mix(in_srgb,var(--foreground)_8%,transparent)] transition-colors hover:border-primary/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
+            aria-label={m.unhide_card_label({ title: cardDisplayName(board, slot.id) })}
+            title={m.unhide_card()}
+          >
+            <svg viewBox="0 0 16 16" class="size-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M1.7 8S3.9 4.2 8 4.2 14.3 8 14.3 8 12.1 11.8 8 11.8 1.7 8 1.7 8Z" />
+              <circle cx="8" cy="8" r="1.9" />
+            </svg>
+          </button>
+        {:else}
+          <Renderer spec={slot.spec} {registry} loading={kanban.streaming} />
+        {/if}
       </div>
     {/each}
   </div>
