@@ -36,6 +36,9 @@
   const slotAnimations = new Map<string, Animation>();
   const REORDER_ANIMATION_MS = 160;
   const REORDER_EASING = "cubic-bezier(0.2, 0, 0, 1)";
+  // Require the pointer to travel this far inside a neighbor before reordering, creating a dead zone
+  // around grid boundaries so slow drags near an edge do not flip back and forth.
+  const REORDER_HIT_INSET = 12;
 
   function prefersReducedMotion() {
     return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -160,13 +163,35 @@
     return a.length === b.length && a.every((id, index) => id === b[index]);
   }
 
+  // FLIP animations move neighbors with transforms. Hit-testing must use their untransformed grid
+  // layout rects, otherwise an animating card sliding out from under the pointer re-triggers a
+  // reorder and the grid visibly twitches.
+  function layoutRectOf(slot: HTMLElement): DOMRect {
+    const rect = slot.getBoundingClientRect();
+    const transform = getComputedStyle(slot).transform;
+    if (!transform || transform === "none") return rect;
+    try {
+      const matrix = new DOMMatrixReadOnly(transform);
+      return new DOMRect(rect.left - matrix.m41, rect.top - matrix.m42, rect.width, rect.height);
+    } catch {
+      return rect;
+    }
+  }
+
   function pointerTargetOrder(state: DragState, clientX: number, clientY: number): string[] {
     for (const id of state.currentOrder) {
       if (id === state.id) continue;
       const slot = getSlot(id);
       if (!slot) continue;
-      const rect = slot.getBoundingClientRect();
-      if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom) {
+      const rect = layoutRectOf(slot);
+      const insetX = Math.min(REORDER_HIT_INSET, rect.width / 4);
+      const insetY = Math.min(REORDER_HIT_INSET, rect.height / 4);
+      if (
+        clientX >= rect.left + insetX &&
+        clientX <= rect.right - insetX &&
+        clientY >= rect.top + insetY &&
+        clientY <= rect.bottom - insetY
+      ) {
         const withoutDragged = state.currentOrder.filter((itemId) => itemId !== state.id);
         const targetIndex = Math.min(state.currentOrder.indexOf(id), withoutDragged.length);
         const next = [...withoutDragged];
