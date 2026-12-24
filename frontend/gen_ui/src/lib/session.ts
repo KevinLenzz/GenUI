@@ -1,5 +1,5 @@
 import type { Spec } from "@json-render/core";
-import { classifyIntent, isUndoLastGeneration, replyInChat, runPageIntent } from "./assistant";
+import { classifyIntent, isUndoLastGeneration, looksLikeWidgetEdit, replyInChat, runPageIntent } from "./assistant";
 import { conversation } from "./conversation.svelte";
 import { kanban, type HistoryEntry } from "./llm-store.svelte";
 import { m } from "$lib/paraglide/messages.js";
@@ -64,8 +64,9 @@ export function resolveBaseSpec(task: string, spec: Spec | null): Spec | null {
   const fresh =
     /^(重新生成|再生成|生成|创建|做一[个张份]|做个|画一[个张]|画张|给我生成)|^(?:regenerate|generate|create|make|build|draw|give me)\b/i.test(
       text,
-    );
+    ) && !/^(?:make|build)\s+(?:the|these|those|all|my)\b/i.test(text);
   if (fresh) return null;
+  if (looksLikeWidgetEdit(text)) return spec;
   const hasCanvas = Object.values(spec.elements).some((element) => element?.type === "FlowCanvas");
   const edit =
     /^(追加|再加|添加|新增|修改|调整|改成|换成|把|将|删除|去掉|替换|给|在此基础|在.*基础|基于)|^(?:add|append|insert|update|modify|change|adjust|replace|remove|delete|put|set|based on)\b/i.test(

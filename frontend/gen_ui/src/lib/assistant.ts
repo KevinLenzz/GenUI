@@ -14,10 +14,27 @@ const generateVerb =
 const operateVerb =
   /时间范围|近\s*\d+\s*天|打开模型|关闭模型|模型配置|恢复上|上一个版本|控制页面|操作页面|\/控制|\/操作|\/agent|排版|排一下|整理|排列|拖动|缩放|平移|点击|滚动|切换|布局|\b(?:time range|last \d+ days|open model|close model|model config(?:uration)?|restore|previous version|control page|operate page|arrange|tidy|layout|drag|zoom|pan|click|scroll|switch)\b/i;
 
+// Requests that edit generated UI content (colors, titles, data, labels, sizes, styles...) must go
+// through widget generation, even when they don't contain an explicit verb like "生成" or "改成".
+const widgetContent =
+  /折线图|柱状图|条形图|饼图|环形图|散点图|雷达图|面积图|图表|图形|表格|卡片|控件|组件|看板|仪表盘|指标|标题|图例|坐标轴|标签|颜色|配色|色系|色调|色彩|五颜六色|多彩|样式|字体|线型|高度|宽度|大小|布局|蓝色|红色|绿色|黄色|紫色|粉色|黑色|白色|灰色|橙色|青色|金色|银色|彩色|深色|浅色|亮色|暗色|上色|着色|染色|变色|换色|charts?|\blines?\b|\bbars?\b|\bpie\b|scatter|radar|table|cards?|widgets?|dashboard|colou?rs?|palette|colorful|colourful|styles?|font|title|legend|axis|data/i;
+const contentEditVerb =
+  /改|换|变|调|不同|统一|要|需要|应该|弄|让|设|设置|显示|隐藏|加|删|去|增|减|分|各自|每个|全部|都|重新|重画|重做|太|更|好看|漂亮|协调|搭配|上色|着色|染色|变色|换色|一点|一些|different|change|update|set|make|use|should|need|want|recolor|redesign/i;
+// Explicit page control actions that should still reach PageAgent even when widget words appear.
+const explicitPageAction =
+  /\/控制|\/操作|\/agent|控制页面|操作页面|时间范围|近\s*\d+\s*天|打开模型|关闭模型|模型配置|恢复上|恢复.*(?:历史|版本)|历史版本|上一个版本|(?:整理|排版|排一下|排列|对齐|布局|调整).*(?:画布|节点|页面)|(?:画布|节点).*(?:整理|排版|排一下|排列|对齐|布局|调整)|拖动|缩放|平移|点击|滚动|(?:\b(?:time range|last \d+ days|open model|close model|model config(?:uration)?|restore|previous version|control page|operate page|arrange|tidy|layout|align|drag|zoom|pan|click|scroll)\b)/i;
+
+export function looksLikeWidgetEdit(text: string): boolean {
+  const task = text.trim();
+  if (!task) return false;
+  return widgetContent.test(task) && contentEditVerb.test(task) && !explicitPageAction.test(task);
+}
+
 export function detectIntent(text: string): AssistantIntent | null {
   const task = text.trim();
   if (!task || greeting.test(task)) return "chat";
   if (generateVerb.test(task)) return "generate";
+  if (looksLikeWidgetEdit(task)) return "generate";
   if (operateVerb.test(task)) return "operate";
   if (/[?？]$/.test(task)) return "chat";
   return null;
@@ -45,12 +62,13 @@ export async function classifyIntent(
   try {
     const word = await completePiText(
       selection,
-      "Classify one user message for a dashboard page. Reply with exactly one word: chat, generate, or operate. chat means greeting, question, or explanation. generate means create or edit widgets. operate means control the page: click, scroll, drag, arrange layout, or change existing controls and settings. If unsure, reply chat.",
+      "Classify one user message for a generative dashboard page. Reply with exactly one word: chat, generate, or operate. chat means greeting, question, or explanation. generate means create or edit dashboard widgets/charts/tables/cards, including changing their colors, palettes, data, labels, text, sizes, or styles. operate means only direct page interaction on existing page controls: changing time range or history version, toggling model settings, clicking/scrolling/dragging/zooming, or arranging infinite-canvas nodes. Editing generated UI colors, content, or styles is ALWAYS generate, never operate. If unsure, reply chat.",
       context ? `${context}\nUser: ${text}` : text,
       signal,
       8,
     );
     const normalized = word.toLowerCase();
+    if (looksLikeWidgetEdit(text)) return "generate";
     if (normalized.includes("generate")) return "generate";
     if (normalized.includes("operate")) return "operate";
   } catch (error) {

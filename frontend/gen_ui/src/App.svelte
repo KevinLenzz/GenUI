@@ -122,6 +122,7 @@
               "To change time range or history, use the time range and history dropdowns; for <select> use select_dropdown_option, not click_element_by_index.",
               "Every step must call the AgentOutput tool with an action and reflection. Do not simulate tool calls with plain text or tags. Call action.done when finished and explain the result.",
               "If there are no directly operable elements or the task cannot be completed, call done and explain why; do not repeatedly click an unchanged button.",
+              "Never try to edit generated widget content such as chart colors, data, labels, titles, or styles through page clicks; if asked to do that, call done immediately and say the request must be submitted to the widget generator instead.",
             ]
           : [
               "仅操作当前看板的时间范围、历史版本和无限画布中的控件。",
@@ -131,6 +132,7 @@
               "需要调整时间范围或历史版本时，分别使用页面上的时间范围下拉框和历史版本下拉框；遇到 <select> 使用 select_dropdown_option，不要用 click_element_by_index。",
               "每一步都必须调用 AgentOutput 工具返回动作和反思，必须使用工具调用，不要用普通文本或标签模拟工具调用；任务完成时调用 action.done 并说明结果。",
               "如果页面没有可直接操作的元素或无法完成，调用 done 并说明原因，不要重复点击同一个没有变化的按钮。",
+              "不要尝试通过点击页面来修改生成控件的内容（例如图表颜色、数据、标题、标签或样式）；如果收到这类请求，立即调用 done 并说明应把需求提交给控件生成输入框，而不是页面操控。",
             ]
         ).join("\n"),
       },
