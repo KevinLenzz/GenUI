@@ -183,12 +183,18 @@
     agent?.panel.setVisionActive(screenCapture.active);
   }
 
+  function connectAgentAfterLoad() {
+    connectAgent();
+  }
+
   onMount(() => {
     window.addEventListener("page-agent:panel-config", onPanelConfigEvent);
     window.addEventListener("page-agent:panel-vision", onPanelVisionEvent);
-    connectAgent();
+    if (document.readyState === "complete") connectAgentAfterLoad();
+    else window.addEventListener("load", connectAgentAfterLoad, { once: true });
   });
   onDestroy(() => {
+    window.removeEventListener("load", connectAgentAfterLoad);
     window.removeEventListener("page-agent:panel-config", onPanelConfigEvent);
     window.removeEventListener("page-agent:panel-vision", onPanelVisionEvent);
     screenCapture.stop();

@@ -10,6 +10,8 @@
     <title>Chart Sandbox</title>
     <link rel="stylesheet" href="/vendor/basecoat.cdn.min.css" />
     <script src="/vendor/tailwindcss-browser.js"></script>
+    <!-- A-Frame must be declared in <head> before any scene markup so its components register first. -->
+    <script src="/vendor/aframe.min.js"></script>
     <style type="text/tailwindcss">
       @theme inline {
         --color-background: var(--background);
@@ -81,7 +83,6 @@
     <div id="root"></div>
     <script src="/vendor/echarts.min.js"></script>
     <script src="/vendor/tanstack-table.min.js"></script>
-    <script src="/vendor/aframe.min.js"></script>
     <script src="/vendor/basecoat-all.min.js"></script>
     <!-- Lazy vendor placeholders: empty in normal builds (loaded from /vendor/), inlined in standalone single-file builds. -->
     <script type="text/plain" data-vendor-css="/vendor/katex.min.css"></script>
@@ -661,12 +662,30 @@
           throw new Error("未知的渲染模式");
         }
 
+        var sandboxLoadHandlers = [];
+        function onSandboxLoaded() {
+          var handlers = sandboxLoadHandlers.slice();
+          sandboxLoadHandlers = [];
+          for (var i = 0; i < handlers.length; i++) handlers[i]();
+        }
+        function whenSandboxLoaded(callback) {
+          if (document.readyState === "complete") callback();
+          else {
+            sandboxLoadHandlers.push(callback);
+            if (sandboxLoadHandlers.length === 1) {
+              window.addEventListener("load", onSandboxLoaded, { once: true });
+            }
+          }
+        }
+
         window.addEventListener("message", function (event) {
           if (event.source !== window.parent) return;
           var message = event.data;
           if (!message || typeof message !== "object") return;
           if (message.type === "ping") {
-            reply({ type: "sandbox-ready", docId: SANDBOX_DOC_ID });
+            whenSandboxLoaded(function () {
+              reply({ type: "sandbox-ready", docId: SANDBOX_DOC_ID });
+            });
             return;
           }
           if (message.type === "shared-update") {
@@ -686,9 +705,11 @@
           currentId = message.id || null;
           var renderChannel = message.channel || null;
           var renderId = message.id || null;
-          handleRender(message).catch(function (error) {
-            var text = error instanceof Error ? error.message : String(error);
-            reply({ type: "render-error", channel: renderChannel, id: renderId, message: text });
+          whenSandboxLoaded(function () {
+            handleRender(message).catch(function (error) {
+              var text = error instanceof Error ? error.message : String(error);
+              reply({ type: "render-error", channel: renderChannel, id: renderId, message: text });
+            });
           });
         });
 
@@ -707,7 +728,9 @@
           }).observe(root);
         }
 
-        reply({ type: "sandbox-ready", docId: SANDBOX_DOC_ID });
+        whenSandboxLoaded(function () {
+          reply({ type: "sandbox-ready", docId: SANDBOX_DOC_ID });
+        });
       })();
     </script>
   </body>
