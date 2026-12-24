@@ -36,9 +36,10 @@
   const slotAnimations = new Map<string, Animation>();
   const REORDER_ANIMATION_MS = 160;
   const REORDER_EASING = "cubic-bezier(0.2, 0, 0, 1)";
-  // Require the pointer to travel this far inside a neighbor before reordering, creating a dead zone
-  // around grid boundaries so slow drags near an edge do not flip back and forth.
-  const REORDER_HIT_INSET = 12;
+  // The pointer must be at least this much closer (in CSS pixels) to a neighbor's layout cell than
+  // to the dragged card's current cell before reordering. This creates a dead zone around boundaries
+  // so slow drags near an edge do not flip back and forth.
+  const REORDER_HYSTERESIS = 12;
 
   function prefersReducedMotion() {
     return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -178,28 +179,67 @@
     }
   }
 
+  function distanceToRect(x: number, y: number, rect: DOMRect): number {
+    const dx = x < rect.left ? rect.left - x : x > rect.right ? x - rect.right : 0;
+    const dy = y < rect.top ? rect.top - y : y > rect.bottom ? y - rect.bottom : 0;
+    return Math.hypot(dx, dy);
+  }
+
+  function gridLayoutBounds(): { left: number; top: number; right: number; bottom: number } | null {
+    if (!gridEl) return null;
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const child of Array.from(gridEl.children)) {
+      const slot = child as HTMLElement;
+      if (!slot.dataset.cardSlot) continue;
+      const rect = layoutRectOf(slot);
+      left = Math.min(left, rect.left);
+      top = Math.min(top, rect.top);
+      right = Math.max(right, rect.right);
+      bottom = Math.max(bottom, rect.bottom);
+    }
+    if (!Number.isFinite(left)) return null;
+    return { left, top, right, bottom };
+  }
+
+  function clamp(value: number, min: number, max: number) {
+    return Math.min(Math.max(value, min), max);
+  }
+
   function pointerTargetOrder(state: DragState, clientX: number, clientY: number): string[] {
+    const draggedSlot = getSlot(state.id);
+    const bounds = gridLayoutBounds();
+    if (!draggedSlot || !bounds) return state.currentOrder;
+
+    // Clamp the pointer into the grid's layout bounds so dragging around the outside of the grid
+    // (past cards, above/below a row, or around a 2D grid) still resolves to the nearest row/column
+    // instead of requiring the pointer to be inside a card's rectangle.
+    const px = clamp(clientX, bounds.left, bounds.right);
+    const py = clamp(clientY, bounds.top, bounds.bottom);
+    const draggedDistance = distanceToRect(px, py, layoutRectOf(draggedSlot));
+
+    let targetId: string | null = null;
+    let targetDistance = Infinity;
     for (const id of state.currentOrder) {
       if (id === state.id) continue;
       const slot = getSlot(id);
       if (!slot) continue;
-      const rect = layoutRectOf(slot);
-      const insetX = Math.min(REORDER_HIT_INSET, rect.width / 4);
-      const insetY = Math.min(REORDER_HIT_INSET, rect.height / 4);
-      if (
-        clientX >= rect.left + insetX &&
-        clientX <= rect.right - insetX &&
-        clientY >= rect.top + insetY &&
-        clientY <= rect.bottom - insetY
-      ) {
-        const withoutDragged = state.currentOrder.filter((itemId) => itemId !== state.id);
-        const targetIndex = Math.min(state.currentOrder.indexOf(id), withoutDragged.length);
-        const next = [...withoutDragged];
-        next.splice(targetIndex, 0, state.id);
-        return next;
+      const distance = distanceToRect(px, py, layoutRectOf(slot));
+      if (distance < targetDistance) {
+        targetDistance = distance;
+        targetId = id;
       }
     }
-    return state.currentOrder;
+    if (!targetId) return state.currentOrder;
+    if (targetDistance + REORDER_HYSTERESIS >= draggedDistance) return state.currentOrder;
+
+    const withoutDragged = state.currentOrder.filter((itemId) => itemId !== state.id);
+    const targetIndex = Math.min(state.currentOrder.indexOf(targetId), withoutDragged.length);
+    const next = [...withoutDragged];
+    next.splice(targetIndex, 0, state.id);
+    return next;
   }
 
   async function onDragPointerMove(event: PointerEvent) {
