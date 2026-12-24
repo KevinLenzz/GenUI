@@ -17,6 +17,7 @@ const ALLOWED_TOP_KEYS = new Set([
   "animationDelay",
   "animationDelayUpdate",
   "aria",
+  "backgroundColor",
   "calendar",
   "color",
   "dataset",
@@ -31,6 +32,7 @@ const ALLOWED_TOP_KEYS = new Set([
   "radar",
   "series",
   "singleAxis",
+  "textStyle",
   "title",
   "tooltip",
   "visualMap",
@@ -64,89 +66,127 @@ const ALLOWED_SERIES_TYPES = new Set([
 
 const REMOVED_STYLE_KEYS = new Set([
   "colors",
-  "backgroundColor",
-  "shadowColor",
   "shadowBlur",
   "shadowOffsetX",
   "shadowOffsetY",
-  "textStyle",
-  "textBorderColor",
-  "textShadowColor",
   "textShadowBlur",
+]);
+
+// Color-bearing style containers keep only their color fields; non-color styling (font sizes,
+// widths, dash patterns, etc.) stays controlled by the theme. Colors inside them accept any valid
+// CSS color or theme token, or an ECharts gradient object.
+const COLOR_STYLE_CONTAINERS = new Set([
+  "itemStyle",
+  "lineStyle",
+  "areaStyle",
+  "textStyle",
   "labelLine",
   "axisLine",
   "axisTick",
   "splitLine",
   "splitArea",
-  "inactiveColor",
-  "inactiveBorderColor",
   "inRange",
   "outOfRange",
 ]);
+const COLOR_KEYS = new Set([
+  "color",
+  "borderColor",
+  "backgroundColor",
+  "shadowColor",
+  "textBorderColor",
+  "textShadowColor",
+  "inactiveColor",
+  "inactiveBorderColor",
+]);
 
-// Only these ECharts style containers may be supplied by generated JSON, and inside them we keep
-// theme-token colors only. This lets charts intentionally pick palette colors without letting the
-// model override the rest of the theme's visual styling.
-const SERIES_STYLE_KEYS = new Set(["itemStyle", "lineStyle", "areaStyle"]);
-const STYLE_COLOR_KEYS = new Set(["color", "borderColor"]);
-
-// Accept both the documented CSS-variable form and common shorthand that models fall back to.
-// Bare palette colors from the legacy GenUI default palette or ECharts' stock palette are mapped to
-// the equivalent theme palette slot so generated charts still follow theme switching.
+// Theme tokens are optional: when present they resolve against the active color scheme and follow
+// theme switches. Any other CSS color string is preserved verbatim so users can pick any color.
 const THEME_COLOR_RE = /^(?:var\(\s*(--[a-zA-Z0-9_-]+)\s*\)|(--[a-zA-Z0-9_-]+)|(chart-[1-5]))$/;
-const PALETTE_ALIASES: Record<string, number> = {
-  "#337ea9": 0,
-  "#448361": 1,
-  "#d9730d": 2,
-  "#9065b0": 3,
-  "#0f7b6c": 4,
-  "#5470c6": 0,
-  "#91cc75": 1,
-  "#fac858": 2,
-  "#ee6666": 3,
-  "#73c0de": 4,
-};
+const CSS_COLOR_FALLBACK_RE =
+  /^(?:#(?:[0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgb|rgba|hsl|hsla|hwb|lab|lch|oklab|oklch|color|color-mix)\([\s\S]+\)|[a-z]+)$/i;
 
-function resolveColorToken(
-  value: unknown,
+function isCssColorString(value: string): boolean {
+  if (!value || value.length > 128) return false;
+  if (/^(?:inherit|initial|unset|revert|revert-layer|currentcolor)$/i.test(value)) return false;
+  if (typeof CSS !== "undefined" && typeof CSS.supports === "function") {
+    try {
+      if (CSS.supports("color", value)) return true;
+    } catch {
+      // fall through to the syntax check
+    }
+  }
+  return CSS_COLOR_FALLBACK_RE.test(value);
+}
+
+function resolveColorString(
+  value: string,
   palette: readonly string[],
   vars?: Record<string, string>,
-): string | null {
-  if (typeof value !== "string") return null;
+): string | undefined {
   const raw = value.trim();
-  if (!raw) return null;
-  const lower = raw.toLowerCase();
-  if (lower in PALETTE_ALIASES) {
-    const index = PALETTE_ALIASES[lower];
-    return palette[index] ?? CHART_PALETTE[index] ?? null;
+  if (!raw || raw.length > 200) return undefined;
+  const themeMatch = raw.match(THEME_COLOR_RE);
+  if (themeMatch) {
+    const bare = themeMatch[2] ?? themeMatch[3];
+    const name = themeMatch[1] ?? (bare?.startsWith("chart-") ? `--${bare}` : bare);
+    if (!name) return undefined;
+    const chartMatch = name.match(/^--chart-([1-5])$/);
+    if (chartMatch) {
+      const index = Number(chartMatch[1]) - 1;
+      return palette[index] ?? CHART_PALETTE[index];
+    }
+    const resolved = vars?.[name];
+    return typeof resolved === "string" && resolved.trim() ? resolved.trim() : undefined;
   }
-  const match = raw.match(THEME_COLOR_RE);
-  if (!match) return null;
-  const bare = match[2] ?? match[3];
-  const name = match[1] ?? (bare?.startsWith("chart-") ? `--${bare}` : bare);
-  if (!name) return null;
-  const chartMatch = name.match(/^--chart-([1-5])$/);
-  if (chartMatch) {
-    const index = Number(chartMatch[1]) - 1;
-    return palette[index] ?? CHART_PALETTE[index] ?? null;
+  return isCssColorString(raw) ? raw : undefined;
+}
+
+function resolveGradientColor(
+  value: Record<string, unknown>,
+  palette: readonly string[],
+  vars?: Record<string, string>,
+): Record<string, unknown> | undefined {
+  const type = value.type;
+  if (type !== "linear" && type !== "radial") return undefined;
+  const rawStops = value.colorStops;
+  if (!Array.isArray(rawStops) || !rawStops.length) return undefined;
+  const colorStops: Array<{ offset: number; color: string }> = [];
+  for (const stop of rawStops.slice(0, 32)) {
+    if (!isPlainObject(stop)) continue;
+    const color = typeof stop.color === "string" ? resolveColorString(stop.color, palette, vars) : undefined;
+    if (!color) continue;
+    const offsetRaw = stop.offset;
+    const offset =
+      typeof offsetRaw === "number" && Number.isFinite(offsetRaw) ? Math.min(1, Math.max(0, offsetRaw)) : 0;
+    colorStops.push({ offset, color });
   }
-  const resolved = vars?.[name];
-  return typeof resolved === "string" && resolved.trim() ? resolved.trim() : null;
+  if (!colorStops.length) return undefined;
+  const result: Record<string, unknown> = { type, colorStops };
+  for (const key of ["x", "y", "x2", "y2", "r", "rotation"]) {
+    const raw = value[key];
+    if (typeof raw === "number" && Number.isFinite(raw)) result[key] = raw;
+  }
+  if (typeof value.global === "boolean") result.global = value.global;
+  return result;
 }
 
 function resolveColorValue(
   value: unknown,
   palette: readonly string[],
   vars?: Record<string, string>,
-): string | string[] | undefined {
-  if (typeof value === "string") return resolveColorToken(value, palette, vars) ?? undefined;
-  if (!Array.isArray(value)) return undefined;
-  const colors: string[] = [];
-  for (const item of value) {
-    const color = resolveColorToken(item, palette, vars);
-    if (color && !colors.includes(color)) colors.push(color);
+): string | string[] | Record<string, unknown> | undefined {
+  if (typeof value === "string") return resolveColorString(value, palette, vars);
+  if (Array.isArray(value)) {
+    const colors: string[] = [];
+    for (const item of value) {
+      if (typeof item !== "string") continue;
+      const color = resolveColorString(item, palette, vars);
+      if (color) colors.push(color);
+    }
+    return colors.length ? colors : undefined;
   }
-  return colors.length ? colors : undefined;
+  if (isPlainObject(value)) return resolveGradientColor(value, palette, vars);
+  return undefined;
 }
 
 const FORBIDDEN_KEYS = new Set(["renderItem", "__proto__", "constructor", "prototype"]);
@@ -159,23 +199,50 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-type CleanStyleResult =
-  | { ok: true; value: Record<string, unknown> }
-  | { ok: false; error: string };
+type CleanResult = { ok: true; value: unknown } | { ok: false; error: string };
 
-function cleanStyleObject(
-  value: Record<string, unknown>,
+function isEmptyValue(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (Array.isArray(value)) return value.length === 0;
+  if (isPlainObject(value)) return Object.keys(value).length === 0;
+  return false;
+}
+
+function cleanColorContainer(
+  value: unknown,
   palette: readonly string[],
-  vars?: Record<string, string>,
-): CleanStyleResult {
+  vars: Record<string, string> | undefined,
+  depth: number,
+): CleanResult {
+  if (depth > MAX_DEPTH) return { ok: false, error: m.option_depth_too_deep() };
+  if (typeof value === "string") {
+    return { ok: true, value: resolveColorString(value, palette, vars) };
+  }
+  if (Array.isArray(value)) {
+    if (value.length > MAX_ARRAY_LENGTH) return { ok: false, error: m.option_array_too_long() };
+    const result: unknown[] = [];
+    for (const item of value) {
+      const resolved = resolveColorValue(item, palette, vars);
+      if (resolved !== undefined) result.push(resolved);
+    }
+    return { ok: true, value: result.length ? result : undefined };
+  }
+  if (!isPlainObject(value)) return { ok: true, value: undefined };
   const result: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
     if (FORBIDDEN_KEYS.has(key)) return { ok: false, error: m.option_forbidden_key({ key }) };
-    if (!STYLE_COLOR_KEYS.has(key)) continue;
-    const color = resolveColorValue(item, palette, vars);
-    if (color !== undefined) result[key] = color;
+    if (COLOR_KEYS.has(key)) {
+      const color = resolveColorValue(item, palette, vars);
+      if (color !== undefined) result[key] = color;
+      continue;
+    }
+    if (COLOR_STYLE_CONTAINERS.has(key)) {
+      const nested = cleanColorContainer(item, palette, vars, depth + 1);
+      if (!nested.ok) return nested;
+      if (!isEmptyValue(nested.value)) result[key] = nested.value;
+    }
   }
-  return { ok: true, value: result };
+  return { ok: true, value: Object.keys(result).length ? result : undefined };
 }
 
 function cleanValue(
@@ -183,7 +250,7 @@ function cleanValue(
   depth: number,
   palette: readonly string[],
   vars?: Record<string, string>,
-): { ok: true; value: unknown } | { ok: false; error: string } {
+): CleanResult {
   if (depth > MAX_DEPTH) return { ok: false, error: m.option_depth_too_deep() };
   if (typeof value === "string") {
     if (value.length > MAX_STRING_LENGTH) return { ok: false, error: m.option_string_too_long() };
@@ -211,15 +278,14 @@ function cleanValue(
     const result: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value)) {
       if (FORBIDDEN_KEYS.has(key)) return { ok: false, error: m.option_forbidden_key({ key }) };
-      if (SERIES_STYLE_KEYS.has(key)) {
-        if (!isPlainObject(item)) continue;
-        const style = cleanStyleObject(item, palette, vars);
-        if (!style.ok) return style;
-        if (Object.keys(style.value).length) result[key] = style.value;
+      if (COLOR_STYLE_CONTAINERS.has(key)) {
+        const cleaned = cleanColorContainer(item, palette, vars, depth + 1);
+        if (!cleaned.ok) return cleaned;
+        if (!isEmptyValue(cleaned.value)) result[key] = cleaned.value;
         continue;
       }
       if (REMOVED_STYLE_KEYS.has(key)) continue;
-      if (key === "color" || key === "borderColor") {
+      if (COLOR_KEYS.has(key)) {
         const color = resolveColorValue(item, palette, vars);
         if (color !== undefined) result[key] = color;
         continue;
@@ -284,12 +350,13 @@ export function sanitizeEChartsOption(
     : typeof option.color === "string"
       ? [option.color]
       : [];
-  const finalPalette: string[] = [];
-  for (const color of explicitColors) {
-    if (!finalPalette.includes(color)) finalPalette.push(color);
-  }
+  const finalPalette: string[] = [...explicitColors];
+  const seen = new Set(finalPalette);
   for (const color of basePalette) {
-    if (!finalPalette.includes(color)) finalPalette.push(color);
+    if (!seen.has(color)) {
+      finalPalette.push(color);
+      seen.add(color);
+    }
   }
   option.color = finalPalette;
   return { ok: true, option };
