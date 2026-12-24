@@ -62,21 +62,14 @@ export function resolveBaseSpec(task: string, spec: Spec | null): Spec | null {
   if (!spec) return null;
   const text = task.trim();
   const fresh =
-    /^(重新生成|再生成|生成|创建|做一[个张份]|做个|画一[个张]|画张|给我生成)|^(?:regenerate|generate|create|make|build|draw|give me)\b/i.test(
+    /^(?:重新生成|再生成|重新创建|重新做|重做|重画|重建|重置看板|清空看板|清空重来|生成|创建|做一[个张份]|做个|画一[个张]|画张|给我生成)|^(?:regenerate|generate|create|make|build|draw|give me|reset|start over|from scratch|recreate|redo)\b/i.test(
       text,
     ) && !/^(?:make|build)\s+(?:the|these|those|all|my)\b/i.test(text);
   if (fresh) return null;
-  if (looksLikeWidgetEdit(text)) return spec;
-  const hasCanvas = Object.values(spec.elements).some((element) => element?.type === "FlowCanvas");
-  const edit =
-    /^(追加|再加|添加|新增|修改|调整|改成|换成|把|将|删除|去掉|替换|给|在此基础|在.*基础|基于)|^(?:add|append|insert|update|modify|change|adjust|replace|remove|delete|put|set|based on)\b/i.test(
-      text,
-    ) ||
-    /(?:往|向|在).*?(?:画布|节点).*?(?:加|放|生成|添加|新增|删|去掉|改|换|调整)/.test(text) ||
-    (hasCanvas &&
-      /(?:画布|节点|canvas|nodes?)/i.test(text) &&
-      /(?:加|放|生成|添加|新增|删除|去掉|改|换|调整|add|append|insert|update|modify|change|adjust|replace|remove|delete)/i.test(text));
-  return edit ? spec : null;
+  // Any non-fresh generate request with an existing board is treated as an edit/follow-up of the
+  // current Spec. This preserves unrelated cards (e.g. a line chart) when fixing or refining one
+  // widget, instead of silently regenerating the whole dashboard from scratch.
+  return spec;
 }
 
 export async function handleAssistantTask(

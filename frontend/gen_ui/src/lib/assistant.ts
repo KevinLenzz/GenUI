@@ -24,10 +24,15 @@ const contentEditVerb =
 const explicitPageAction =
   /\/控制|\/操作|\/agent|控制页面|操作页面|时间范围|近\s*\d+\s*天|打开模型|关闭模型|模型配置|恢复上|恢复.*(?:历史|版本)|历史版本|上一个版本|(?:整理|排版|排一下|排列|对齐|布局|调整).*(?:画布|节点|页面)|(?:画布|节点).*(?:整理|排版|排一下|排列|对齐|布局|调整)|拖动|缩放|平移|点击|滚动|(?:\b(?:time range|last \d+ days|open model|close model|model config(?:uration)?|restore|previous version|control page|operate page|arrange|tidy|layout|align|drag|zoom|pan|click|scroll)\b)/i;
 
+const tableCountIssue =
+  /只(?:给(?:我)?|我)?(?:生成了?|显示了?|渲染了?|展示了?|有|放)?\s*\d+\s*行|\d+\s*行.*(?:不够|少了|不对|不全)|(?:行数|总行数).*(?:不对|不够|太少|少)/i;
+
 export function looksLikeWidgetEdit(text: string): boolean {
   const task = text.trim();
   if (!task) return false;
-  return widgetContent.test(task) && contentEditVerb.test(task) && !explicitPageAction.test(task);
+  if (explicitPageAction.test(task)) return false;
+  if (tableCountIssue.test(task)) return true;
+  return widgetContent.test(task) && contentEditVerb.test(task);
 }
 
 export function detectIntent(text: string): AssistantIntent | null {
