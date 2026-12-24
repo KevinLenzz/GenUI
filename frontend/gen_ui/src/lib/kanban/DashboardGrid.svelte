@@ -33,6 +33,77 @@
   let dragY = $state(0);
   let dragState: DragState | null = null;
   let orderUpdateToken = 0;
+  const slotAnimations = new Map<string, Animation>();
+  const REORDER_ANIMATION_MS = 160;
+  const REORDER_EASING = "cubic-bezier(0.2, 0, 0, 1)";
+
+  function prefersReducedMotion() {
+    return typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  }
+
+  function cancelAnimationsExcept(exceptId?: string) {
+    for (const [id, animation] of slotAnimations) {
+      if (id === exceptId) continue;
+      animation.cancel();
+      slotAnimations.delete(id);
+    }
+  }
+
+  function cancelAllSlotAnimations() {
+    for (const animation of slotAnimations.values()) animation.cancel();
+    slotAnimations.clear();
+  }
+
+  function trackAnimation(id: string, animation: Animation) {
+    slotAnimations.set(id, animation);
+    animation.finished
+      .then(() => {
+        if (slotAnimations.get(id) === animation) slotAnimations.delete(id);
+      })
+      .catch(() => {});
+  }
+
+  function captureSlotRects(exceptId?: string) {
+    const rects = new Map<string, { left: number; top: number }>();
+    if (!gridEl) return rects;
+    for (const child of Array.from(gridEl.children)) {
+      const slot = child as HTMLElement;
+      const id = slot.dataset.cardSlot;
+      if (!id || id === exceptId) continue;
+      const rect = slot.getBoundingClientRect();
+      rects.set(id, { left: rect.left, top: rect.top });
+    }
+    return rects;
+  }
+
+  function animateLayoutChange(
+    before: Map<string, { left: number; top: number }>,
+    exceptId?: string,
+  ) {
+    if (prefersReducedMotion()) {
+      cancelAnimationsExcept(exceptId);
+      return;
+    }
+    // Cancel any previous FLIP animation; its current visual position was already captured in `before`.
+    cancelAnimationsExcept(exceptId);
+    for (const [id, old] of before) {
+      if (id === exceptId) continue;
+      const slot = getSlot(id);
+      if (!slot) continue;
+      const next = slot.getBoundingClientRect();
+      const dx = old.left - next.left;
+      const dy = old.top - next.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+      const animation = slot.animate(
+        [
+          { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+          { transform: "translate3d(0, 0, 0)" },
+        ],
+        { duration: REORDER_ANIMATION_MS, easing: REORDER_EASING },
+      );
+      trackAnimation(id, animation);
+    }
+  }
 
   const gridClass = $derived(columnClasses[columnsOf(element.props.columns)]);
   const specOrder = $derived((element.children ?? []).filter((id) => Boolean(board?.elements[id])));
@@ -126,10 +197,12 @@
     const nextOrder = pointerTargetOrder(state, event.clientX, event.clientY);
     if (!sameOrder(nextOrder, state.currentOrder)) {
       const token = ++orderUpdateToken;
+      const before = captureSlotRects(state.id);
       state.currentOrder = nextOrder;
       previewOrder = nextOrder;
       await tick();
       if (dragState !== state || token !== orderUpdateToken) return;
+      animateLayoutChange(before, state.id);
       const updatedSlot = getSlot(state.id);
       if (!updatedSlot) return;
       const updatedRect = updatedSlot.getBoundingClientRect();
@@ -164,17 +237,23 @@
     const changed = !sameOrder(finalOrder, specOrder);
     const slot = getSlot(state.id);
     const fromTransform = `translate3d(${dragX}px, ${dragY}px, 0)`;
+    const before = commit ? null : captureSlotRects();
 
     draggingId = null;
     dragX = 0;
     dragY = 0;
     previewOrder = [];
     if (commit && key && changed) kanban.reorderChildren(key, finalOrder);
-    if (slot && typeof slot.animate === "function") {
-      slot.animate(
-        [{ transform: fromTransform }, { transform: "translate3d(0, 0, 0)" }],
-        { duration: 170, easing: "cubic-bezier(0.2, 0, 0, 1)" },
-      );
+    if (commit) {
+      if (slot && typeof slot.animate === "function" && !prefersReducedMotion()) {
+        const animation = slot.animate(
+          [{ transform: fromTransform }, { transform: "translate3d(0, 0, 0)" }],
+          { duration: 170, easing: REORDER_EASING },
+        );
+        trackAnimation(state.id, animation);
+      }
+    } else if (before) {
+      void tick().then(() => animateLayoutChange(before));
     }
   }
 
@@ -198,6 +277,11 @@
   function startDrag(event: PointerEvent, handle: HTMLElement, slot: HTMLElement, id: string) {
     const order = [...specOrder];
     if (!order.includes(id) || order.length < 2) return;
+    const running = slotAnimations.get(id);
+    if (running) {
+      running.cancel();
+      slotAnimations.delete(id);
+    }
     const state: DragState = {
       id,
       pointerId: event.pointerId,
@@ -269,6 +353,7 @@
       dragState = null;
       removeDragListeners(state);
     }
+    cancelAllSlotAnimations();
   });
 </script>
 
