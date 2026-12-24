@@ -23,6 +23,9 @@ const contentEditVerb =
 // Explicit page control actions that should still reach PageAgent even when widget words appear.
 const explicitPageAction =
   /\/控制|\/操作|\/agent|控制页面|操作页面|时间范围|近\s*\d+\s*天|打开模型|关闭模型|模型配置|恢复上|恢复.*(?:历史|版本)|历史版本|上一个版本|(?:整理|排版|排一下|排列|对齐|布局|调整).*(?:画布|节点|页面)|(?:画布|节点).*(?:整理|排版|排一下|排列|对齐|布局|调整)|拖动|缩放|平移|点击|滚动|(?:\b(?:time range|last \d+ days|open model|close model|model config(?:uration)?|restore|previous version|control page|operate page|arrange|tidy|layout|align|drag|zoom|pan|click|scroll)\b)/i;
+// Complaints like "完全拖不动 / 没反应" are feedback/questions, not commands to control the page.
+const dragComplaint =
+  /拖不动|拖不了|拖拽不动|拖拽没反应|拖动没反应|无法拖动|不能拖动|拉不动|移不动|移动不了|点不动|点击没反应|操作没反应|(?:(?:can'?t|cannot|unable to|won'?t)\s+(?:drag|move|click)|\b(?:drag(?:ging)?|click(?:ing)?|move(?:ment)?)\s+(?:is\s+)?(?:not working|doesn'?t work|no response))\b/i;
 
 const tableCountIssue =
   /只(?:给(?:我)?|我)?(?:生成了?|显示了?|渲染了?|展示了?|有|放)?\s*\d+\s*行|\d+\s*行.*(?:不够|少了|不对|不全)|(?:行数|总行数).*(?:不对|不够|太少|少)/i;
@@ -40,6 +43,7 @@ export function detectIntent(text: string): AssistantIntent | null {
   if (!task || greeting.test(task)) return "chat";
   if (generateVerb.test(task)) return "generate";
   if (looksLikeWidgetEdit(task)) return "generate";
+  if (dragComplaint.test(task)) return "chat";
   if (operateVerb.test(task)) return "operate";
   if (/[?？]$/.test(task)) return "chat";
   return null;
@@ -67,13 +71,14 @@ export async function classifyIntent(
   try {
     const word = await completePiText(
       selection,
-      "Classify one user message for a generative dashboard page. Reply with exactly one word: chat, generate, or operate. chat means greeting, question, or explanation. generate means create or edit dashboard widgets/charts/tables/cards, including changing their colors, palettes, data, labels, text, sizes, or styles. operate means only direct page interaction on existing page controls: changing time range or history version, toggling model settings, clicking/scrolling/dragging/zooming, or arranging infinite-canvas nodes. Editing generated UI colors, content, or styles is ALWAYS generate, never operate. If unsure, reply chat.",
+      "Classify one user message for a generative dashboard page. Reply with exactly one word: chat, generate, or operate. chat means greeting, question, explanation, or complaints such as something cannot be dragged/clicked/is not responding. generate means create or edit dashboard widgets/charts/tables/cards, including changing their colors, palettes, data, labels, text, sizes, styles, or interactions. operate means only an explicit request to directly control existing page controls: changing time range or history version, toggling model settings, clicking/scrolling/dragging/zooming a node, or arranging infinite-canvas nodes. Editing generated UI colors/content/styles/interactions is ALWAYS generate, never operate. Reports that dragging or clicking does not work are chat (or generate if explicitly asking to fix the widget), never operate. If unsure, reply chat.",
       context ? `${context}\nUser: ${text}` : text,
       signal,
       8,
     );
     const normalized = word.toLowerCase();
     if (looksLikeWidgetEdit(text)) return "generate";
+    if (dragComplaint.test(text)) return "chat";
     if (normalized.includes("generate")) return "generate";
     if (normalized.includes("operate")) return "operate";
   } catch (error) {
