@@ -94,7 +94,7 @@
     const shared = sharedData.data;
     if (mode === "option") {
       const resolved = resolveSharedRefs(option ?? {});
-      const clean = sanitizeEChartsOption(resolved, palette);
+      const clean = sanitizeEChartsOption(resolved, palette, themePayload.vars);
       if (!clean.ok) return { ok: false, key, error: clean.error };
       return {
         ok: true,
